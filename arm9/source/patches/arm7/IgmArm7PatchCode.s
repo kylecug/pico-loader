@@ -108,6 +108,7 @@ igmBeep:
     mov r2, #0
     str r2, [r3]
     ldr r3, igmRegSound
+    mov r2, #0x8000 // muted again, the unit stays on (the pause restores what the game had)
     strh r2, [r3]
     bx lr
 

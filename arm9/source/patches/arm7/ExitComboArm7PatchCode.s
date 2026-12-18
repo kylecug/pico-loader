@@ -155,11 +155,13 @@ pause:
     // changed. Without a DSpico that answers, or when anything differs, the game
     // goes on at once; when it passes there is a short beep before the menu opens.
     stmfd sp!, {r4-r11, lr}
+    // Muted by the master volume only: with the master enable bit cleared as well the sound unit
+    // stopped for the whole pause, and Mario Kart DS crackled for a while after the game went on.
     adrl r12, savedSound
     ldr r3, regSoundCnt
     ldrh r2, [r3]
     str r2, [r12]
-    mov r2, #0
+    bic r2, r2, #0x7F
     strh r2, [r3]
 
     ldr r0, patch_exitcombo_arm7_igm_address
