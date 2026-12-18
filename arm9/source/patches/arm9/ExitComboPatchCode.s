@@ -76,6 +76,20 @@ patch_exitcombo_check_entry:
     // the game left in it before the arm7 can see the request.
     strb r2, [r3, #0x181] // REG_IPC_SYNC data out
 
+    // The arm7 reads and writes main memory behind this cpu's data cache: write back
+    // and drop all of it, 4 ways of 32 sets of 32 bytes. Nothing else touches it
+    // from here on but the lines of the request block.
+    mov r12, #0 // the way, in the top two bits
+1:
+    mov r0, r12
+2:
+    mcr p15, 0, r0, c7, c14, 2 // clean and invalidate by set and way
+    add r0, r0, #0x20
+    tst r0, #0x400
+    beq 2b
+    adds r12, r12, #0x40000000
+    bcc 1b
+
     ldr r12, checkRequestMagic
     str r12, [r1] // exit_request_block_t::requestMagic
     mcr p15, 0, r1, c7, c10, 1 // clean dcache entry by MVA
