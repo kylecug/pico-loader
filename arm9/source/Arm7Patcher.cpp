@@ -91,10 +91,22 @@ void* Arm7Patcher::ApplyPatches(const LoaderPlatform* loaderPlatform, u32 cheats
             ErrorDisplay().PrintError("Failed to apply arm7 patches.");
         }
 
-        // 0x40 over upstream's 0x800, so the exit combo still fits after cheats and a game language
-        const u32 arm7PatchSpaceSize = 0x840;
+        // 0x40 over upstream's 0x800, so the exit combo still fits after cheats and a game language.
+        // The menu's memory backup rehearsal needs more (patch_igm_arm7, behind the exit combo), but
+        // only where the larger space fits in the arm7 wram: when the patch space goes to main
+        // memory it keeps the size the games were tested with, as it moves the arena of the arm7 up
+        // by that much. (A build with the larger space and the exit combo of before the rehearsal
+        // ran the same games as the smaller one.) The exit combo and the rehearsal give up when
+        // they do not fit.
+        const u32 arm7PatchSpaceSizeBase = 0x840;
+        const u32 arm7PatchSpaceSizeMenu = 0xBC0;
         void* privateWramHeapStart = arm7ArenaPatch->GetArm7PrivateWramArenaLo();
         u32 mainMemoryArenaLo = (u32)arm7ArenaPatch->GetMainMemoryArenaLo();
+        u32 arm7PatchSpaceSize = arm7PatchSpaceSizeBase;
+        if (0x0380F780 - (u32)privateWramHeapStart - 0x2100 >= arm7PatchSpaceSizeMenu)
+        {
+            arm7PatchSpaceSize = arm7PatchSpaceSizeMenu;
+        }
         if (0x0380F780 - (u32)privateWramHeapStart - 0x2100 >= arm7PatchSpaceSize)
         {
             patchSpaceStart = privateWramHeapStart;
