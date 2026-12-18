@@ -7,6 +7,11 @@ on:
 
 jobs:
   dspico:
+    strategy:
+      fail-fast: false
+      matrix:
+        # the memory backup rehearsal of the in-game menu stops after this stage
+        stages: [1, 2, 3, 5]
     runs-on: ubuntu-latest
     container: skylyrac/blocksds:slim-v1.20.0
     env:
@@ -22,7 +27,7 @@ jobs:
         with:
           dotnet-version: 9.x
       - name: Build
-        run: make PICO_PLATFORM=DSPICO
+        run: make PICO_PLATFORM=DSPICO IGM_STAGES=${{ matrix.stages }}
       - name: Patch section sizes
         run: |
           OD=$(find / -name arm-none-eabi-objdump -type f 2>/dev/null | head -1)
@@ -34,11 +39,11 @@ jobs:
           done
       - name: Package
         run: |
-          mkdir Pico_Loader_DSPICO
-          mv picoLoader7.bin data/aplist.bin data/patchlist.bin data/savelist.bin Pico_Loader_DSPICO
-          mv picoLoader9_DSPICO.bin Pico_Loader_DSPICO/picoLoader9.bin
-          ls -l Pico_Loader_DSPICO
+          mkdir Pico_Loader_DSPICO_s${{ matrix.stages }}
+          mv picoLoader7.bin data/aplist.bin data/patchlist.bin data/savelist.bin Pico_Loader_DSPICO_s${{ matrix.stages }}
+          mv picoLoader9_DSPICO.bin Pico_Loader_DSPICO_s${{ matrix.stages }}/picoLoader9.bin
+          ls -l Pico_Loader_DSPICO_s${{ matrix.stages }}
       - uses: actions/upload-artifact@v7
         with:
-          name: Pico_Loader_DSPICO
-          path: Pico_Loader_DSPICO
+          name: Pico_Loader_DSPICO_s${{ matrix.stages }}
+          path: Pico_Loader_DSPICO_s${{ matrix.stages }}

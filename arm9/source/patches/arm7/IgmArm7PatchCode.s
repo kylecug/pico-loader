@@ -7,11 +7,17 @@
 // calls it through patch_exitcombo_arm7_igm_address when there is room for it in the arm7
 // patch heap (it comes after the exit combo, which must never lose its place to it).
 // Position independent: it is copied to the patch heap.
+//
+// Stages (a build can stop after stage IGM_STAGES, -DIGM_STAGES=n, to tell where it goes wrong):
+//   1 probe the firmware   2 clear and store the blocks   3 commit and wait for the check
+//   4 the crc of the whole against the firmware's   5 fetch every block back and compare
+// Every wait has a time limit. What is heard: a long high tone = it passed; N short tones =
+// stage N failed (high tones: an answer was wrong, low tones: the card did not answer in time).
 
-// ---------------------------------------------------------------- backup rehearsal
-// The commands of the DSpico firmware for the menu (notes/ingame-menu-protocol.md).
-// A card command is eight bytes, the first is the command. Here the two words are
-// given as numbers (the command in the top byte) and swapped on the way out.
+#ifndef IGM_STAGES
+#define IGM_STAGES 5
+#endif
+
 .equ IGM_TEST_BASE,   0x02080000 // what is backed up: main memory, only read
 .equ IGM_TEST_BLOCKS, 96         // blocks of 512 bytes, 48 KiB
 
@@ -22,20 +28,32 @@
     eor \rd, \rd, \tmp, lsr #8
 .endm
 
+// after a transfer: leave through the failure when the card did not answer in time
+.macro chk
+    tst r9, #0x80000000
+    bne igmFailStage
+.endm
+
 // One card transfer.
 // r0 = first command word, r1 = second command word, r2 = rom control settings,
 // r3 = data (to read into, to compare with, or to write from), r4 = number of words,
 // r5 = 0 read, 1 compare (r9 gets bit 0 set on a difference), 2 write.
-// Returns the last word moved in r0. Keeps r6-r8; r4 is used up.
+// Returns the last word moved in r0. Keeps r6-r8; r4 is used up. On a time out r9 gets
+// bit 31 and the transfer is left as it is.
 igmXfer:
     stmfd sp!, {r6-r8, lr}
     ldr r12, igmRegCard // 0x040001A0
     mov r6, #0x80
     strb r6, [r12, #1] // the card interface on, as the save code does (the low byte stays)
+    ldr lr, igmTimeout
 1:
     ldr r6, [r12, #4]
     tst r6, #0x80000000
+    beq 11f
+    subs lr, lr, #1
     bne 1b // wait for the previous transfer
+    b igmXferTimeout
+11:
     bswap r0, r0, r6
     str r0, [r12, #8]
     bswap r1, r1, r6
@@ -45,9 +63,15 @@ igmXfer:
     cmp r4, #0
     beq 5f
 2:
+    ldr lr, igmTimeout
+21:
     ldr r6, [r12, #4]
     tst r6, #0x00800000
-    beq 2b // wait for a word to take or to give
+    bne 22f // a word to take or to give
+    subs lr, lr, #1
+    bne 21b
+    b igmXferTimeout
+22:
     cmp r5, #2
     beq 4f
     ldr r8, [r7]
@@ -68,9 +92,18 @@ igmXfer:
     subs r4, r4, #1
     bne 2b
 5:
+    ldr lr, igmTimeout
+51:
     ldr r6, [r12, #4]
     tst r6, #0x80000000
-    bne 5b // until the card has finished
+    beq 52f
+    subs lr, lr, #1
+    bne 51b // until the card has finished
+    b igmXferTimeout
+52:
+    ldmfd sp!, {r6-r8, pc}
+igmXferTimeout:
+    orr r9, r9, #0x80000000
     ldmfd sp!, {r6-r8, pc}
 
 // crc-32 (zlib's) over r2 bytes at r1, r0 = the crc so far (start with all ones, the
@@ -90,20 +123,18 @@ igmCrc:
     bne 1b
     bx lr
 
-// Beep: a short tone on the psg channel 8 (the sound is muted while the menu runs), so the
-// round trip that passed can be heard. It stops the channel, the game starts it again.
-igmBeep:
+// A tone on the psg channel 8 (the sound is muted while the menu runs).
+// r0 = length (loop count), r1 = timer value (the pitch). Uses r2, r3.
+igmTone:
     ldr r3, igmRegSound
     ldr r2, igmSoundOn
     strh r2, [r3]
     ldr r3, igmRegCh8
-    ldr r2, igmTone
-    strh r2, [r3, #8]
+    strh r1, [r3, #8]
     ldr r2, igmCh8Start
     str r2, [r3]
-    ldr r1, igmBeepDelay
 1:
-    subs r1, r1, #1
+    subs r0, r0, #1
     bne 1b
     mov r2, #0
     str r2, [r3]
@@ -112,14 +143,40 @@ igmBeep:
     strh r2, [r3]
     bx lr
 
-// Returns r0 = 1 when the whole round trip worked: probe, store, commit, check the
-// crc of the whole, fetch and compare. Uses r4-r11 freely (pause saved them).
+// r0 = a loop count to wait.
+igmGap:
+1:
+    subs r0, r0, #1
+    bne 1b
+    bx lr
+
+// r0 = number of short tones, r1 = timer value (the pitch).
+igmBeepN:
+    stmfd sp!, {r4, r5, lr}
+    mov r4, r0
+    mov r5, r1
+1:
+    ldr r0, igmShort
+    mov r1, r5
+    bl igmTone
+    ldr r0, igmShort
+    bl igmGap
+    subs r4, r4, #1
+    bne 1b
+    ldmfd sp!, {r4, r5, pc}
+
+// Returns r0 = 1 when the rehearsal passed (up to stage IGM_STAGES), 0 when not.
+// Uses r4-r11 freely (pause saved them): r8 = the stage, r9 = flags (bit 0 a difference,
+// bit 31 a time out), r7 = the firmware's crc.
 .global patch_igm_arm7_entry
 .type patch_igm_arm7_entry, %function
 patch_igm_arm7_entry:
 igmTest:
     stmfd sp!, {lr}
-    // the card id poll answers "IG" in its upper half when the firmware has the commands
+    mov r9, #0
+
+    // 1: the card id poll answers "IG" in its upper half when the firmware has the commands
+    mov r8, #1
     ldr r0, igmCmdPoll
     mov r1, #0
     ldr r2, igmSetRead4
@@ -127,18 +184,21 @@ igmTest:
     mov r4, #1
     mov r5, #0
     bl igmXfer
+    chk
     mov r0, r0, lsr #16
     ldr r1, igmProbeMagic
     cmp r0, r1
-    bne igmNoProbe // no new command goes to a firmware that did not say it knows them:
-                   // it would stop the card until it is reset
+    bne igmFailStage // (no new command goes to a firmware that did not say it knows them)
+#if IGM_STAGES == 1
+    b igmSucceed
+#endif
 
-    // clear the area
+    // 2: clear the area, store the blocks, each with its crc
+    mov r8, #2
     ldr r0, igmCmdClear
     mov r1, #0
     bl igmRequest
-
-    // store the blocks, each with its crc
+    chk
     ldr r11, igmTestBase
     mov r10, #0
 1:
@@ -153,44 +213,61 @@ igmTest:
     mov r4, #128
     mov r5, #2
     bl igmXfer
+    chk
     add r11, r11, #512
     add r10, r10, #1
     cmp r10, #IGM_TEST_BLOCKS
     bne 1b
+#if IGM_STAGES == 2
+    b igmSucceed
+#endif
 
-    // commit, then wait for the DSpico to have checked the blocks
+    // 3: commit, then wait for the DSpico to have checked the blocks
+    mov r8, #3
     ldr r0, igmCmdCommit
     ldr r1, igmTestLength
     bl igmRequest
+    chk
     ldr r10, igmPollLimit
 2:
     mov r0, #0xC8000000 // info, word 0: state, error, commits
     mov r1, #0
     bl igmInfo
+    chk
     mov r1, r0, lsr #24
     cmp r1, #3 // committed
     beq 3f
     cmp r1, #4 // error
-    beq igmFail
+    beq igmFailStage
     subs r10, r10, #1
     bne 2b
-    b igmFail
+    b igmFailStage
 3:
-    // its crc of the whole area against ours
+#if IGM_STAGES == 3
+    b igmSucceed
+#endif
+
+    // 4: its crc of the whole area against ours
+    mov r8, #4
     mov r0, #0xC8000000
     orr r0, r0, #2
     mov r1, #0
     bl igmInfo
-    mov r8, r0
+    chk
+    mov r7, r0
     mvn r0, #0
     ldr r1, igmTestBase
     ldr r2, igmTestLength
     bl igmCrc
     mvn r0, r0
-    cmp r0, r8
-    bne igmFail
+    cmp r0, r7
+    bne igmFailStage
+#if IGM_STAGES == 4
+    b igmSucceed
+#endif
 
-    // and every block back from the DSpico, compared with the memory it came from
+    // 5: and every block back from the DSpico, compared with the memory it came from
+    mov r8, #5
     mov r9, #0
     ldr r11, igmTestBase
     mov r10, #0
@@ -202,28 +279,42 @@ igmTest:
     mov r4, #128
     mov r5, #1
     bl igmXfer
+    chk
     add r11, r11, #512
     add r10, r10, #1
     cmp r10, #IGM_TEST_BLOCKS
     bne 4b
     cmp r9, #0
-    bne igmFail
+    bne igmFailStage
 
+igmSucceed:
+    cmp r8, #1
+    beq 1f // (nothing was stored yet)
     ldr r0, igmCmdClear
     mov r1, #0
     bl igmRequest
-    bl igmBeep
+1:
+    ldr r0, igmLong
+    ldr r1, igmToneHigh
+    bl igmTone
     mov r0, #1
     ldmfd sp!, {pc}
 
-igmNoProbe:
-    mov r0, #0
-    ldmfd sp!, {pc}
-
-igmFail:
+// r8 = the stage that failed, r9 bit 31 = the card did not answer in time. N short tones.
+igmFailStage:
+    tst r9, #0x80000000
+    bne 2f // a card that did not answer gets no more commands
+    cmp r8, #1
+    beq 2f // (nothing was stored yet)
     ldr r0, igmCmdClear
     mov r1, #0
     bl igmRequest
+2:
+    ldr r1, igmToneHigh
+    tst r9, #0x80000000
+    ldrne r1, igmToneLow
+    mov r0, r8
+    bl igmBeepN
     mov r0, #0
     ldmfd sp!, {pc}
 
@@ -261,12 +352,15 @@ igmSetWrite512:  .word 0xE1486000
 igmTestBase:     .word IGM_TEST_BASE
 igmTestLength:   .word IGM_TEST_BLOCKS * 512
 igmPollLimit:    .word 200000
+igmTimeout:      .word 1500000    // loops of a wait, about a quarter of a second
 igmRegSound:     .word 0x04000500
 igmSoundOn:      .word 0x807F     // master on, full volume
 igmRegCh8:       .word 0x04000480 // psg channel 8
-igmTone:         .word 0xF7D2     // 1 kHz
 igmCh8Start:     .word 0xE440007F // start, psg, duty, centre, full volume
-igmBeepDelay:    .word 1500000
+igmToneHigh:     .word 0xF7D2     // 1 kHz
+igmToneLow:      .word 0xEB8C     // 400 Hz
+igmShort:        .word 600000
+igmLong:         .word 2000000
 igmWord:         .word 0
 
 .pool
