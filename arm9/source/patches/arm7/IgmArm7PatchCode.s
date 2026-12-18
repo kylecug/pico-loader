@@ -157,6 +157,20 @@ igmGap:
     bne 1b
     bx lr
 
+// r0 = number of ticks: very short tones, to hear how far the rehearsal got.
+igmTick:
+    stmfd sp!, {r4, lr}
+    mov r4, r0
+1:
+    ldr r0, igmTickLen
+    ldr r1, igmToneMid
+    bl igmTone
+    ldr r0, igmTickGap
+    bl igmGap
+    subs r4, r4, #1
+    bne 1b
+    ldmfd sp!, {r4, pc}
+
 // r0 = number of tones, r1 = the length of each (loop count).
 igmBeepN:
     stmfd sp!, {r4, r5, lr}
@@ -181,6 +195,8 @@ patch_igm_arm7_entry:
 igmTest:
     stmfd sp!, {lr}
     mov r9, #0
+    mov r0, #1
+    bl igmTick // one tick: the rehearsal has been entered
 
     // the stage the player picked: a direction key held with the combo (active low)
     ldr r0, igmRegKeys
@@ -206,6 +222,10 @@ igmTest:
     mov r4, #1
     mov r5, #0
     bl igmXfer
+    stmfd sp!, {r0}
+    mov r0, #2
+    bl igmTick // two ticks: the first card command has come back
+    ldmfd sp!, {r0}
     chk
     mov r0, r0, lsr #16
     ldr r1, igmProbeMagic
@@ -377,6 +397,8 @@ igmShort:        .word 800000     // about 0.1 s
 igmLong:         .word 2800000    // about 0.35 s
 igmVeryLong:     .word 4800000    // about 0.6 s
 igmGapLen:       .word 1200000    // about 0.15 s
+igmTickLen:      .word 200000     // about 0.03 s
+igmTickGap:      .word 400000     // about 0.05 s
 igmWord:         .word 0
 igmLimit:        .word 5
 
