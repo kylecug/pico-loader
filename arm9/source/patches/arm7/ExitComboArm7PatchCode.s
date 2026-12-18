@@ -248,6 +248,10 @@ pauseResume:
     str r2, [r12]
     mov r2, #0
     str r2, [r12, #4] // requestFrames
+    // The vblanks that came during the pause are still pending, so the next one runs
+    // as soon as this irq ends, well before the arm9 has taken the request back.
+    // Seeing it there it would pause again: take it back here, the arm9 does too.
+    str r2, [r1] // exit_request_block_t::requestMagic
     ldr r2, parkMagic
     add r2, r2, #1 // EXIT_REQUEST_CANCEL_MAGIC
     str r2, [r1, #0x0C] // exit_request_block_t::comboMagic
