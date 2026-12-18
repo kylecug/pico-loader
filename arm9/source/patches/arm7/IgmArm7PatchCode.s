@@ -13,8 +13,10 @@
 //   4 the crc of the whole against the firmware's   5 fetch every block back and compare
 // The rehearsal stops after the stage the player picks with a key held together with the combo
 // (up 1, right 2, down 3, left 4, nothing or A 5), to tell where it goes wrong.
-// Every wait has a time limit. What is heard: a long high tone = it passed; N short tones =
-// stage N failed (high tones: an answer was wrong, low tones: the card did not answer in time).
+// Every wait has a time limit. What is heard, all in one pitch (800 Hz, a small speaker is loudest
+// there, and the pitch is not what tells the cases apart): one very long tone = it passed;
+// N short tones = stage N failed (an answer was wrong); N long tones = stage N failed (the card
+// did not answer in time).
 
 .equ IGM_TEST_BASE,   0x02080000 // what is backed up: main memory, only read
 .equ IGM_TEST_BLOCKS, 96         // blocks of 512 bytes, 48 KiB
@@ -155,16 +157,16 @@ igmGap:
     bne 1b
     bx lr
 
-// r0 = number of short tones, r1 = timer value (the pitch).
+// r0 = number of tones, r1 = the length of each (loop count).
 igmBeepN:
     stmfd sp!, {r4, r5, lr}
     mov r4, r0
     mov r5, r1
 1:
-    ldr r0, igmShort
-    mov r1, r5
+    mov r0, r5
+    ldr r1, igmToneMid
     bl igmTone
-    ldr r0, igmShort
+    ldr r0, igmGapLen
     bl igmGap
     subs r4, r4, #1
     bne 1b
@@ -306,8 +308,8 @@ igmSucceed:
     mov r1, #0
     bl igmRequest
 1:
-    ldr r0, igmLong
-    ldr r1, igmToneHigh
+    ldr r0, igmVeryLong
+    ldr r1, igmToneMid
     bl igmTone
     mov r0, #1
     ldmfd sp!, {pc}
@@ -322,9 +324,9 @@ igmFailStage:
     mov r1, #0
     bl igmRequest
 2:
-    ldr r1, igmToneHigh
+    ldr r1, igmShort
     tst r9, #0x80000000
-    ldrne r1, igmToneLow
+    ldrne r1, igmLong
     mov r0, r8
     bl igmBeepN
     mov r0, #0
@@ -370,10 +372,11 @@ igmRegSound:     .word 0x04000500
 igmSoundOn:      .word 0x807F     // master on, full volume
 igmRegCh8:       .word 0x04000480 // psg channel 8
 igmCh8Start:     .word 0xE440007F // start, psg, duty, centre, full volume
-igmToneHigh:     .word 0xF7D2     // 1 kHz
-igmToneLow:      .word 0xEB8C     // 400 Hz
-igmShort:        .word 600000
-igmLong:         .word 2000000
+igmToneMid:      .word 0xF5C6     // 800 Hz
+igmShort:        .word 800000     // about 0.1 s
+igmLong:         .word 2800000    // about 0.35 s
+igmVeryLong:     .word 4800000    // about 0.6 s
+igmGapLen:       .word 1200000    // about 0.15 s
 igmWord:         .word 0
 igmLimit:        .word 5
 
