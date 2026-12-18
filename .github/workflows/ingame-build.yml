@@ -1,0 +1,35 @@
+name: Build DSPICO (ingame-menu)
+
+on:
+  push:
+    branches: [ingame-menu]
+  workflow_dispatch:
+
+jobs:
+  dspico:
+    runs-on: ubuntu-latest
+    container: skylyrac/blocksds:slim-v1.20.0
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 1
+      DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: 1
+      DOTNET_NOLOGO: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 9.x
+      - name: Build
+        run: make PICO_PLATFORM=DSPICO
+      - name: Package
+        run: |
+          mkdir Pico_Loader_DSPICO
+          mv picoLoader7.bin data/aplist.bin data/patchlist.bin data/savelist.bin Pico_Loader_DSPICO
+          mv picoLoader9_DSPICO.bin Pico_Loader_DSPICO/picoLoader9.bin
+          ls -l Pico_Loader_DSPICO
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Pico_Loader_DSPICO
+          path: Pico_Loader_DSPICO
