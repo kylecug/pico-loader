@@ -23,6 +23,15 @@ jobs:
           dotnet-version: 9.x
       - name: Build
         run: make PICO_PLATFORM=DSPICO
+      - name: Patch section sizes
+        run: |
+          OD=$(find / -name arm-none-eabi-objdump -type f 2>/dev/null | head -1)
+          echo "objdump: $OD"
+          for e in build/picoLoader9_DSPICO.elf build/picoLoader7.elf; do
+            echo "== $e"
+            $OD -h $e | awk '/ patch_|\.patch/ {printf "%-40s size=0x%s (%d)\n", $2, $3, strtonum("0x"$3)}' || true
+            $OD -h $e | grep -i "patch" || true
+          done
       - name: Package
         run: |
           mkdir Pico_Loader_DSPICO
