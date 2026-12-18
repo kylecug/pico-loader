@@ -3,6 +3,7 @@
 #include "sharedMemory.h"
 #include "ndsHeader.h"
 #include "ExitComboArm7PatchCode.h"
+#include "IgmArm7PatchCode.h"
 #include "ReadSavePatchCode.h"
 #include "WriteSavePatchCode.h"
 #include "VerifySavePatchCode.h"
@@ -125,6 +126,11 @@ void ExitComboArm7Patch::ApplyPatch(PatchContext& patchContext)
         return;
     }
 
+    // The memory backup rehearsal goes in behind the exit combo, only when both fit: the exit
+    // combo must not lose its place to it.
+    const u32 sizes[] = { SECTION_SIZE(patch_exitcombo_arm7), SECTION_SIZE(patch_igm_arm7) };
+    const bool withRehearsal = patchContext.GetPatchHeap().CanAllocInOrder(sizes, 2);
+
     u32 blockAddress = (u32)&TWL_SHARED_MEMORY->exitRequest;
     if (!patchContext.GetSdkVersion().IsTwlSdk())
     {
@@ -152,6 +158,16 @@ void ExitComboArm7Patch::ApplyPatch(PatchContext& patchContext)
         _prioReturnOffset,
         comboMask
     );
+
+    // (a template value, copied to the patch heap once every patch has been applied)
+    patch_exitcombo_arm7_igm_address = 0;
+    if (withRehearsal)
+    {
+        auto igmPatchCode = patchContext.GetPatchCodeCollection().AddUniquePatchCode<IgmArm7PatchCode>(
+            patchContext.GetPatchHeap());
+        patch_exitcombo_arm7_igm_address = (u32)igmPatchCode->GetEntryFunction();
+    }
+    LOG_DEBUG("Arm7 menu rehearsal %s\n", withRehearsal ? "in" : "left out");
 
     _dispatchTail[0] = 0xE51FF004; // ldr pc,= address
     _dispatchTail[1] = (u32)exitComboPatchCode->GetExitComboFunction();

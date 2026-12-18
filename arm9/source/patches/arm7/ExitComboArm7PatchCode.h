@@ -16,6 +16,7 @@ extern u32 patch_exitcombo_arm7_prioreturn_offset;
 extern u32 patch_exitcombo_arm7_sdread_address;
 extern u32 patch_exitcombo_arm7_sdwrite_address;
 extern u32 patch_exitcombo_arm7_combo_mask;
+extern u32 patch_exitcombo_arm7_igm_address;
 
 class ExitComboArm7PatchCode : public PatchCode
 {

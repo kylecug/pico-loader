@@ -91,21 +91,10 @@ void* Arm7Patcher::ApplyPatches(const LoaderPlatform* loaderPlatform, u32 cheats
             ErrorDisplay().PrintError("Failed to apply arm7 patches.");
         }
 
-        // 0x40 over upstream's 0x800, so the exit combo still fits after cheats and a game language.
-        // The menu's backup rehearsal needs 0x200 more, but only where it fits in the arm7 wram: when
-        // the patch space goes to main memory it keeps the size the games were tested with, as it
-        // moves the arena of the arm7 up by that much. With 0xA40 everywhere Mario Kart DS and
-        // Castlevania Portrait of Ruin stayed on a white screen (the cause was not pinned down, this
-        // is the difference from the build that worked). The exit combo gives up when it does not fit.
-        const u32 arm7PatchSpaceSizeBase = 0x840;
-        const u32 arm7PatchSpaceSizeMenu = 0xA40;
+        // 0x40 over upstream's 0x800, so the exit combo still fits after cheats and a game language
+        const u32 arm7PatchSpaceSize = 0x840;
         void* privateWramHeapStart = arm7ArenaPatch->GetArm7PrivateWramArenaLo();
         u32 mainMemoryArenaLo = (u32)arm7ArenaPatch->GetMainMemoryArenaLo();
-        u32 arm7PatchSpaceSize = arm7PatchSpaceSizeBase;
-        if (0x0380F780 - (u32)privateWramHeapStart - 0x2100 >= arm7PatchSpaceSizeMenu)
-        {
-            arm7PatchSpaceSize = arm7PatchSpaceSizeMenu;
-        }
         if (0x0380F780 - (u32)privateWramHeapStart - 0x2100 >= arm7PatchSpaceSize)
         {
             patchSpaceStart = privateWramHeapStart;

@@ -1,0 +1,272 @@
+.cpu arm7tdmi
+.section "patch_igm_arm7", "ax"
+.syntax unified
+.arm
+
+// The memory backup rehearsal of the in-game menu, a patch of its own: the exit combo
+// calls it through patch_exitcombo_arm7_igm_address when there is room for it in the arm7
+// patch heap (it comes after the exit combo, which must never lose its place to it).
+// Position independent: it is copied to the patch heap.
+
+// ---------------------------------------------------------------- backup rehearsal
+// The commands of the DSpico firmware for the menu (notes/ingame-menu-protocol.md).
+// A card command is eight bytes, the first is the command. Here the two words are
+// given as numbers (the command in the top byte) and swapped on the way out.
+.equ IGM_TEST_BASE,   0x02080000 // what is backed up: main memory, only read
+.equ IGM_TEST_BLOCKS, 96         // blocks of 512 bytes, 48 KiB
+
+.macro bswap rd, rs, tmp
+    eor \tmp, \rs, \rs, ror #16
+    bic \tmp, \tmp, #0xFF0000
+    mov \rd, \rs, ror #8
+    eor \rd, \rd, \tmp, lsr #8
+.endm
+
+// One card transfer.
+// r0 = first command word, r1 = second command word, r2 = rom control settings,
+// r3 = data (to read into, to compare with, or to write from), r4 = number of words,
+// r5 = 0 read, 1 compare (r9 gets bit 0 set on a difference), 2 write.
+// Returns the last word moved in r0. Keeps r6-r8; r4 is used up.
+igmXfer:
+    stmfd sp!, {r6-r8, lr}
+    ldr r12, igmRegCard // 0x040001A0
+    mov r6, #0x80
+    strb r6, [r12, #1] // the card interface on, as the save code does (the low byte stays)
+1:
+    ldr r6, [r12, #4]
+    tst r6, #0x80000000
+    bne 1b // wait for the previous transfer
+    bswap r0, r0, r6
+    str r0, [r12, #8]
+    bswap r1, r1, r6
+    str r1, [r12, #12]
+    str r2, [r12, #4] // go
+    ldr r7, igmRegData // 0x04100010
+    cmp r4, #0
+    beq 5f
+2:
+    ldr r6, [r12, #4]
+    tst r6, #0x00800000
+    beq 2b // wait for a word to take or to give
+    cmp r5, #2
+    beq 4f
+    ldr r8, [r7]
+    cmp r5, #1
+    beq 3f
+    str r8, [r3], #4
+    b 6f
+3:
+    ldr r6, [r3], #4
+    cmp r6, r8
+    orrne r9, r9, #1
+    b 6f
+4:
+    ldr r8, [r3], #4
+    str r8, [r7]
+6:
+    mov r0, r8
+    subs r4, r4, #1
+    bne 2b
+5:
+    ldr r6, [r12, #4]
+    tst r6, #0x80000000
+    bne 5b // until the card has finished
+    ldmfd sp!, {r6-r8, pc}
+
+// crc-32 (zlib's) over r2 bytes at r1, r0 = the crc so far (start with all ones, the
+// result is the one's complement of what the firmware reports). Uses r3, r12.
+igmCrc:
+    ldr r3, igmCrcPoly
+1:
+    ldrb r12, [r1], #1
+    eor r0, r0, r12
+    mov r12, #8
+2:
+    movs r0, r0, lsr #1
+    eorcs r0, r0, r3
+    subs r12, r12, #1
+    bne 2b
+    subs r2, r2, #1
+    bne 1b
+    bx lr
+
+// Beep: a short tone on the psg channel 8 (the sound is muted while the menu runs), so the
+// round trip that passed can be heard. It stops the channel, the game starts it again.
+igmBeep:
+    ldr r3, igmRegSound
+    ldr r2, igmSoundOn
+    strh r2, [r3]
+    ldr r3, igmRegCh8
+    ldr r2, igmTone
+    strh r2, [r3, #8]
+    ldr r2, igmCh8Start
+    str r2, [r3]
+    ldr r1, igmBeepDelay
+1:
+    subs r1, r1, #1
+    bne 1b
+    mov r2, #0
+    str r2, [r3]
+    ldr r3, igmRegSound
+    strh r2, [r3]
+    bx lr
+
+// Returns r0 = 1 when the whole round trip worked: probe, store, commit, check the
+// crc of the whole, fetch and compare. Uses r4-r11 freely (pause saved them).
+.global patch_igm_arm7_entry
+.type patch_igm_arm7_entry, %function
+patch_igm_arm7_entry:
+igmTest:
+    stmfd sp!, {lr}
+    // the card id poll answers "IG" in its upper half when the firmware has the commands
+    ldr r0, igmCmdPoll
+    mov r1, #0
+    ldr r2, igmSetRead4
+    adrl r3, igmWord
+    mov r4, #1
+    mov r5, #0
+    bl igmXfer
+    mov r0, r0, lsr #16
+    ldr r1, igmProbeMagic
+    cmp r0, r1
+    bne igmNoProbe // no new command goes to a firmware that did not say it knows them:
+                   // it would stop the card until it is reset
+
+    // clear the area
+    ldr r0, igmCmdClear
+    mov r1, #0
+    bl igmRequest
+
+    // store the blocks, each with its crc
+    ldr r11, igmTestBase
+    mov r10, #0
+1:
+    mvn r0, #0
+    mov r1, r11
+    mov r2, #512
+    bl igmCrc
+    mvn r1, r0 // the crc to send
+    orr r0, r10, #0xC0000000 // store, region 0, block r10
+    ldr r2, igmSetWrite512
+    mov r3, r11
+    mov r4, #128
+    mov r5, #2
+    bl igmXfer
+    add r11, r11, #512
+    add r10, r10, #1
+    cmp r10, #IGM_TEST_BLOCKS
+    bne 1b
+
+    // commit, then wait for the DSpico to have checked the blocks
+    ldr r0, igmCmdCommit
+    ldr r1, igmTestLength
+    bl igmRequest
+    ldr r10, igmPollLimit
+2:
+    mov r0, #0xC8000000 // info, word 0: state, error, commits
+    mov r1, #0
+    bl igmInfo
+    mov r1, r0, lsr #24
+    cmp r1, #3 // committed
+    beq 3f
+    cmp r1, #4 // error
+    beq igmFail
+    subs r10, r10, #1
+    bne 2b
+    b igmFail
+3:
+    // its crc of the whole area against ours
+    mov r0, #0xC8000000
+    orr r0, r0, #2
+    mov r1, #0
+    bl igmInfo
+    mov r8, r0
+    mvn r0, #0
+    ldr r1, igmTestBase
+    ldr r2, igmTestLength
+    bl igmCrc
+    mvn r0, r0
+    cmp r0, r8
+    bne igmFail
+
+    // and every block back from the DSpico, compared with the memory it came from
+    mov r9, #0
+    ldr r11, igmTestBase
+    mov r10, #0
+4:
+    orr r0, r10, #0xC1000000 // fetch, region 0, block r10
+    mov r1, #0
+    ldr r2, igmSetRead512
+    mov r3, r11
+    mov r4, #128
+    mov r5, #1
+    bl igmXfer
+    add r11, r11, #512
+    add r10, r10, #1
+    cmp r10, #IGM_TEST_BLOCKS
+    bne 4b
+    cmp r9, #0
+    bne igmFail
+
+    ldr r0, igmCmdClear
+    mov r1, #0
+    bl igmRequest
+    bl igmBeep
+    mov r0, #1
+    ldmfd sp!, {pc}
+
+igmNoProbe:
+    mov r0, #0
+    ldmfd sp!, {pc}
+
+igmFail:
+    ldr r0, igmCmdClear
+    mov r1, #0
+    bl igmRequest
+    mov r0, #0
+    ldmfd sp!, {pc}
+
+// A command without data: r0, r1 = the command words.
+igmRequest:
+    stmfd sp!, {lr}
+    ldr r2, igmSetRequest
+    mov r4, #0
+    mov r5, #0
+    bl igmXfer
+    ldmfd sp!, {pc}
+
+// One word of the info command: r0, r1 = the command words, returns the word in r0.
+igmInfo:
+    stmfd sp!, {lr}
+    ldr r2, igmSetRead4
+    adrl r3, igmWord
+    mov r4, #1
+    mov r5, #0
+    bl igmXfer
+    ldmfd sp!, {pc}
+
+.balign 4
+igmRegCard:      .word 0x040001A0
+igmRegData:      .word 0x04100010
+igmCrcPoly:      .word 0xEDB88320
+igmProbeMagic:   .word 0x4947
+igmCmdPoll:      .word 0xE4000000 // card id poll
+igmCmdClear:     .word 0xC2000000 // region 0, clear
+igmCmdCommit:    .word 0xC2010000 // region 0, commit (the length is the second word)
+igmSetRead4:     .word 0xA7446000
+igmSetRequest:   .word 0xA0406000
+igmSetRead512:   .word 0xA1444000
+igmSetWrite512:  .word 0xE1486000
+igmTestBase:     .word IGM_TEST_BASE
+igmTestLength:   .word IGM_TEST_BLOCKS * 512
+igmPollLimit:    .word 200000
+igmRegSound:     .word 0x04000500
+igmSoundOn:      .word 0x807F     // master on, full volume
+igmRegCh8:       .word 0x04000480 // psg channel 8
+igmTone:         .word 0xF7D2     // 1 kHz
+igmCh8Start:     .word 0xE440007F // start, psg, duty, centre, full volume
+igmBeepDelay:    .word 1500000
+igmWord:         .word 0
+
+.pool
+.end
