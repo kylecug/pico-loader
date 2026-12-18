@@ -26,11 +26,6 @@ PLATFORM	?= DSPICO
 
 DEFINES		:= -DLIBTWL_ARM9 -DARM9 -DPICO_LOADER_TARGET_$(PLATFORM)
 
-# the memory backup rehearsal of the in-game menu stops after this stage (see IgmArm7PatchCode.s)
-ifdef IGM_STAGES
-DEFINES		+= -DIGM_STAGES=$(IGM_STAGES)
-endif
-
 # Libraries
 # ---------
 

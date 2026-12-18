@@ -8,15 +8,13 @@
 // patch heap (it comes after the exit combo, which must never lose its place to it).
 // Position independent: it is copied to the patch heap.
 //
-// Stages (a build can stop after stage IGM_STAGES, -DIGM_STAGES=n, to tell where it goes wrong):
+// Stages:
 //   1 probe the firmware   2 clear and store the blocks   3 commit and wait for the check
 //   4 the crc of the whole against the firmware's   5 fetch every block back and compare
+// The rehearsal stops after the stage the player picks with a key held together with the combo
+// (up 1, right 2, down 3, left 4, nothing or A 5), to tell where it goes wrong.
 // Every wait has a time limit. What is heard: a long high tone = it passed; N short tones =
 // stage N failed (high tones: an answer was wrong, low tones: the card did not answer in time).
-
-#ifndef IGM_STAGES
-#define IGM_STAGES 5
-#endif
 
 .equ IGM_TEST_BASE,   0x02080000 // what is backed up: main memory, only read
 .equ IGM_TEST_BLOCKS, 96         // blocks of 512 bytes, 48 KiB
@@ -26,6 +24,13 @@
     bic \tmp, \tmp, #0xFF0000
     mov \rd, \rs, ror #8
     eor \rd, \rd, \tmp, lsr #8
+.endm
+
+// the stage k is done: stop here when the player asked for a stage up to k
+.macro stagedone k
+    ldr r0, igmLimit
+    cmp r0, #\k
+    ble igmSucceed
 .endm
 
 // after a transfer: leave through the failure when the card did not answer in time
@@ -175,6 +180,21 @@ igmTest:
     stmfd sp!, {lr}
     mov r9, #0
 
+    // the stage the player picked: a direction key held with the combo (active low)
+    ldr r0, igmRegKeys
+    ldr r0, [r0]
+    mov r1, #5
+    tst r0, #0x40
+    moveq r1, #1 // up
+    tst r0, #0x10
+    moveq r1, #2 // right
+    tst r0, #0x80
+    moveq r1, #3 // down
+    tst r0, #0x20
+    moveq r1, #4 // left
+    adrl r2, igmLimit
+    str r1, [r2]
+
     // 1: the card id poll answers "IG" in its upper half when the firmware has the commands
     mov r8, #1
     ldr r0, igmCmdPoll
@@ -189,9 +209,7 @@ igmTest:
     ldr r1, igmProbeMagic
     cmp r0, r1
     bne igmFailStage // (no new command goes to a firmware that did not say it knows them)
-#if IGM_STAGES == 1
-    b igmSucceed
-#endif
+    stagedone 1
 
     // 2: clear the area, store the blocks, each with its crc
     mov r8, #2
@@ -218,9 +236,7 @@ igmTest:
     add r10, r10, #1
     cmp r10, #IGM_TEST_BLOCKS
     bne 1b
-#if IGM_STAGES == 2
-    b igmSucceed
-#endif
+    stagedone 2
 
     // 3: commit, then wait for the DSpico to have checked the blocks
     mov r8, #3
@@ -243,9 +259,7 @@ igmTest:
     bne 2b
     b igmFailStage
 3:
-#if IGM_STAGES == 3
-    b igmSucceed
-#endif
+    stagedone 3
 
     // 4: its crc of the whole area against ours
     mov r8, #4
@@ -262,9 +276,7 @@ igmTest:
     mvn r0, r0
     cmp r0, r7
     bne igmFailStage
-#if IGM_STAGES == 4
-    b igmSucceed
-#endif
+    stagedone 4
 
     // 5: and every block back from the DSpico, compared with the memory it came from
     mov r8, #5
@@ -339,6 +351,7 @@ igmInfo:
 
 .balign 4
 igmRegCard:      .word 0x040001A0
+igmRegKeys:      .word 0x04000130
 igmRegData:      .word 0x04100010
 igmCrcPoly:      .word 0xEDB88320
 igmProbeMagic:   .word 0x4947
@@ -362,6 +375,7 @@ igmToneLow:      .word 0xEB8C     // 400 Hz
 igmShort:        .word 600000
 igmLong:         .word 2000000
 igmWord:         .word 0
+igmLimit:        .word 5
 
 .pool
 .end
