@@ -63,7 +63,7 @@ common:
     orr r2, r2, r3
     ldr r3, [r12, #16] // saveCooldown
     orrs r2, r2, r3
-    beq park
+    beq pause
     ldr r2, parkMagic
     add r2, r2, #1 // EXIT_REQUEST_CANCEL_MAGIC
     str r2, [r1, #0x0C] // exit_request_block_t::comboMagic
@@ -127,11 +127,11 @@ noRequest:
     ldr r2, [r12]
     add r2, r2, #1
     str r2, [r12]
-    cmp r2, #45
-    blo dispatch
+    cmp r2, #30 // half a second; signed, so a negative count (see pauseResume) holds off
+    blt dispatch
 
-    // ask for the exit and carry on: quiescing happens once the arm9 answers,
-    // so a game running without an arm9 patch is never left with a dead arm7
+    // ask for the menu and carry on: pausing happens once the arm9 answers, so a
+    // game running without an arm9 patch is never left with a dead arm7
     mov r2, #1
     str r2, [r12, #4] // requestFrames, it goes out on a quiet vblank
     b dispatch
@@ -140,6 +140,122 @@ notHeld:
     mov r2, #0
     str r2, [r12]
     b dispatch
+
+pause:
+    // The in-game menu, for now an empty one: the game stops here, in this irq, and
+    // waits for a key. The arm9 is spinning in its own irq (its wait piece), and
+    // only leaves when comboMagic changes: CANCEL lets the game go on, PARK takes it
+    // to the launcher. Nothing is stopped for good: the dma and the timers go on,
+    // the sound is muted and put back, and the wait loop lives in arm7 wram for the
+    // same reason as the park loop. What it covers is kept and put back.
+    adrl r12, savedSound
+    ldr r3, regSoundCnt
+    ldrh r2, [r3]
+    str r2, [r12]
+    mov r2, #0
+    strh r2, [r3]
+
+    // keep what lies where the loop goes (savedWram follows savedSound)
+    ldr r3, parkWaitAddress
+    add r12, r12, #4
+    mov r2, #(pauseBlockEnd - pauseBlock) / 4
+1:
+    ldr r0, [r3], #4
+    str r0, [r12], #4
+    subs r2, r2, #1
+    bne 1b
+
+    // copy the loop, then fill the values it reads from its own copy
+    adrl r0, pauseBlock
+    ldr r3, parkWaitAddress
+    mov r2, #(pauseBlockEnd - pauseBlock) / 4
+2:
+    ldr r12, [r0], #4
+    str r12, [r3], #4
+    subs r2, r2, #1
+    bne 2b
+
+    ldr r3, parkWaitAddress
+    ldr r0, patch_exitcombo_arm7_combo_mask
+    str r0, [r3, #(pwMask - pauseBlock)]
+    orr r0, r0, #6 // B and Select, active low like the rest
+    str r0, [r3, #(pwMaskBS - pauseBlock)]
+    adrl r0, pauseResume
+    str r0, [r3, #(pwResume - pauseBlock)]
+    adrl r0, pauseExit
+    str r0, [r3, #(pwExit - pauseBlock)]
+    bx r3 // r1 = block, lr = how dispatch goes on, both kept for the way back
+
+// The wait loop, copied to arm7 wram, so nothing pc relative but its own words.
+// Waits for the combo, B and Select to be let go, then for one of them: the combo
+// again or B go back to the game, Select to the launcher.
+.balign 4
+pauseBlock:
+    ldr r3, pwKeyReg
+    ldr r0, pwMask
+    ldr r12, pwMaskBS
+1:
+    ldr r2, [r3]
+    and r2, r2, r12
+    cmp r2, r12
+    bne 1b // while any of them is held
+2:
+    ldr r2, [r3]
+    tst r2, r0
+    beq 3f // the whole combo, again
+    tst r2, #2
+    beq 3f // B
+    tst r2, #4
+    beq 4f // Select
+    b 2b
+3:
+    ldr pc, pwResume
+4:
+    ldr pc, pwExit
+pwKeyReg:
+    .word 0x04000130
+pwMask:
+    .word 0
+pwMaskBS:
+    .word 0
+pwResume:
+    .word 0
+pwExit:
+    .word 0
+pauseBlockEnd:
+
+pauseResume:
+    // back in the resident code: put back what the loop covered and the sound
+    adrl r12, savedSound
+    add r12, r12, #4
+    ldr r3, parkWaitAddress
+    mov r2, #(pauseBlockEnd - pauseBlock) / 4
+1:
+    ldr r0, [r12], #4
+    str r0, [r3], #4
+    subs r2, r2, #1
+    bne 1b
+    adrl r12, savedSound
+    ldr r2, [r12]
+    ldr r3, regSoundCnt
+    strh r2, [r3]
+
+    // Hold off a new request until the keys were let go (the count only starts at
+    // 0 again then), drop the one that was pending, and let the arm9 go on: it takes
+    // CANCEL for a request it should give back.
+    adrl r12, holdCounter
+    ldr r2, holdOff
+    str r2, [r12]
+    mov r2, #0
+    str r2, [r12, #4] // requestFrames
+    ldr r2, parkMagic
+    add r2, r2, #1 // EXIT_REQUEST_CANCEL_MAGIC
+    str r2, [r1, #0x0C] // exit_request_block_t::comboMagic
+    mov r0, #0 // the vblank index, for dispatch
+    b dispatch
+
+pauseExit:
+    b park
 
 park:
     // Quiesce this cpu. Everything left out here is reinitialised by Pico Loader
@@ -270,7 +386,7 @@ regKeyInput:
 
 .global patch_exitcombo_arm7_combo_mask
 patch_exitcombo_arm7_combo_mask:
-    .word 0x0314 // L | R | Right | Select until the patch sets it
+    .word 0x0300 // L | R until the patch sets it
 
 regIme:
     .word 0x04000208
@@ -318,6 +434,16 @@ savedSinceRequest:
 
 saveCooldown:
     .word 0
+
+savedSound:
+    .word 0
+
+// what the pause loop covers in arm7 wram, one word per word of the loop
+savedWram:
+    .fill (pauseBlockEnd - pauseBlock) / 4, 4, 0
+
+holdOff:
+    .word -1000000
 
 .global patch_exitcombo_arm7_block_address
 patch_exitcombo_arm7_block_address:

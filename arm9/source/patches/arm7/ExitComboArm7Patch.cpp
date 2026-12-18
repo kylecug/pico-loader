@@ -32,20 +32,20 @@ static const u32 sPrioHandlerEntryPattern[] = { 0xE3A0C301u, 0xE28C1F82u, 0xE1D1
 #define EXIT_COMBO_DOWN     (1u << 7)
 #define EXIT_COMBO_R        (1u << 8)
 #define EXIT_COMBO_L        (1u << 9)
-#define EXIT_COMBO_DEFAULT  (EXIT_COMBO_L | EXIT_COMBO_R | EXIT_COMBO_RIGHT | EXIT_COMBO_SELECT)
+#define EXIT_COMBO_DEFAULT  (EXIT_COMBO_L | EXIT_COMBO_R)
 
 // The launcher's combo, or the default when it breaks a rule: only L, R, Start, Select
-// and the d-pad, at least three of them with Start or Select, and none the player can't
-// hold together or that resets many games first (L, R, Start and Select).
+// and the d-pad, at least two of them, and none the player can't hold together or that
+// resets many games first (L, R, Start and Select).
 static u32 getExitComboMask(u32 keys)
 {
     u32 count = 0;
     for (u32 bits = keys; bits != 0; bits &= bits - 1)
         count++;
-    const u32 allowed = EXIT_COMBO_DEFAULT | EXIT_COMBO_START | EXIT_COMBO_LEFT | EXIT_COMBO_UP | EXIT_COMBO_DOWN;
+    const u32 allowed = EXIT_COMBO_L | EXIT_COMBO_R | EXIT_COMBO_RIGHT | EXIT_COMBO_SELECT
+        | EXIT_COMBO_START | EXIT_COMBO_LEFT | EXIT_COMBO_UP | EXIT_COMBO_DOWN;
     const u32 sdkReset = EXIT_COMBO_L | EXIT_COMBO_R | EXIT_COMBO_START | EXIT_COMBO_SELECT;
-    if ((keys & ~allowed) != 0 || count < 3
-        || (keys & (EXIT_COMBO_START | EXIT_COMBO_SELECT)) == 0
+    if ((keys & ~allowed) != 0 || count < 2
         || (keys & (EXIT_COMBO_LEFT | EXIT_COMBO_RIGHT)) == (EXIT_COMBO_LEFT | EXIT_COMBO_RIGHT)
         || (keys & (EXIT_COMBO_UP | EXIT_COMBO_DOWN)) == (EXIT_COMBO_UP | EXIT_COMBO_DOWN)
         || (keys & sdkReset) == sdkReset)

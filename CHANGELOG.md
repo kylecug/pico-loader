@@ -2,6 +2,15 @@
 
 ## Enhanced fork
 
+### [Unreleased]
+
+#### Changed
+- The in-game combo now opens an in-game menu instead of leaving at once. For now it is empty:
+  the game stops where it is, with the sound muted, and B or the combo again go back to the game,
+  Select goes back to the launcher. Hold the combo for half a second. The default combo is L+R,
+  and a combo of two keys is accepted now, with or without Start and Select. The rules of the
+  other keys are as before. The menu has the same limits as the exit had.
+
 ### [enhanced-v1.1.0]
 
 #### Added
