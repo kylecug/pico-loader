@@ -2,7 +2,7 @@ name: Build DSPICO (ingame-menu)
 
 on:
   push:
-    branches: [ingame-menu]
+    branches: [ingame-menu, 'bisect-*']
   workflow_dispatch:
 
 jobs:
