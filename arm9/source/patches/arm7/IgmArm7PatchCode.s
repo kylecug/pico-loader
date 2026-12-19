@@ -416,8 +416,8 @@ igmMenuLayer:
     b 9f
 7:
     // No mark: the menu code was never run, or it crashed before its first mark. Tell which of
-    // these it is (long tones): 1 = all looks right, 2 = the wait piece has no address of the menu,
-    // 3 = it has another one than the block, 4 = the block does not start with the menu code.
+    // these it is (long tones): 1 = all looks right, 2 = the wait piece has no address of the menu stub,
+    // 4 = the block does not start with the menu code.
     sub r3, r6, #MENU_MBOX // the block
     ldr r1, patch_igm_arm7_menu_literal
     ldr r2, [r1]
@@ -425,9 +425,6 @@ igmMenuLayer:
     cmp r2, #0
     moveq r0, #2
     beq 8f
-    cmp r2, r3
-    movne r0, #3
-    bne 8f
     ldr r1, [r3]
     ldr r2, igmMenuFirst
     cmp r1, r2

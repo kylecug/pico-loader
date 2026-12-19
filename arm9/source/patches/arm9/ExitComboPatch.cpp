@@ -84,16 +84,25 @@ void ExitComboPatch::ApplyPatch(PatchContext& patchContext)
         SECTION_SIZE(patch_exitcombo_teardown),
         SECTION_SIZE(patch_exitcombo_wait),
         SECTION_SIZE(patch_exitcombo_check),
-        SECTION_SIZE(patch_exitcombo_hook)
+        SECTION_SIZE(patch_exitcombo_hook),
+        // the menu stub, optional: last, so that without it everything else is as it was
+        SECTION_SIZE(patch_exitcombo_menustub)
     };
-    constexpr u32 sizeCount = sizeof(sizes) / sizeof(sizes[0]);
+    constexpr u32 sizeCountAll = sizeof(sizes) / sizeof(sizes[0]);
+    u32 sizeCount = sizeCountAll;
     u32 first = emitRebootCode ? 0 : 3;
-    void* addresses[sizeCount];
+    void* addresses[sizeCountAll];
     auto& patchHeap = patchContext.GetPatchHeap();
+    gMenuStubPresent = 0;
     if (!patchHeap.CanAllocInOrder(&sizes[first], sizeCount - first, &addresses[first]))
     {
-        LOG_DEBUG("No room for the exit combo\n");
-        return;
+        sizeCount = sizeCountAll - 1;
+        if (!patchHeap.CanAllocInOrder(&sizes[first], sizeCount - first, &addresses[first]))
+        {
+            LOG_DEBUG("No room for the exit combo\n");
+            return;
+        }
+        LOG_DEBUG("No room for the menu stub\n");
     }
 
     // The mandatory patches took what they needed already; this takes more of the
@@ -147,13 +156,17 @@ void ExitComboPatch::ApplyPatch(PatchContext& patchContext)
         _dispatchTail[4],  // irq table address literal
         _dispatchTail[5]); // irq return address literal
 
+    const ExitComboMenuStubPatchCode* menuStub = nullptr;
+    if (sizeCount == sizeCountAll)
+        menuStub = patchCodes.AddUniquePatchCode<ExitComboMenuStubPatchCode>(patchHeap);
     LOG_DEBUG("Exit combo hook 0x%p, check 0x%p, wait 0x%p, teardown 0x%p\n", hook->GetEntryFunction(),
         check->GetEntryFunction(), wait->GetEntryFunction(), teardown->GetEntryFunction());
     // Each entry is the start of its piece, so this only fails if Alloc ever stops
     // doing what CanAllocInOrder does. The pieces are copied in anyway, but without
     // the hook nothing reaches them, and what was saved is not what they cover.
     if (teardown->GetEntryFunction() != addresses[3] || wait->GetEntryFunction() != addresses[4] ||
-        check->GetEntryFunction() != addresses[5] || hook->GetEntryFunction() != addresses[6])
+        check->GetEntryFunction() != addresses[5] || hook->GetEntryFunction() != addresses[6] ||
+        (menuStub != nullptr && menuStub->GetEntryFunction() != addresses[7]))
     {
         LOG_WARNING("Exit combo pieces not where planned, left out\n");
         delete[] _savedGameWords;
@@ -167,16 +180,26 @@ void ExitComboPatch::ApplyPatch(PatchContext& patchContext)
     _dispatchTail[0] = 0xE51FF004; // ldr pc,= address
     _dispatchTail[1] = _hookEntry;
     _installed = 1;
+    if (menuStub != nullptr)
+    {
+        _stubEntry = (u32)menuStub->GetEntryFunction();
+        _stubBlockLiteral = menuStub->GetBlockLiteral();
+        gMenuStubPresent = 1;
+    }
 
     LOG_DEBUG("Exit combo enabled\n");
 }
 
 u32 gMenuLiteralAddress = 0;
+u32 gMenuStubPresent = 0;
 
 void ExitComboPatch::SetMenuEntry(u32 menuAddress)
 {
-    if (_installed && _menuLiteral)
-        *_menuLiteral = menuAddress;
+    if (_installed && _menuLiteral && _stubBlockLiteral)
+    {
+        *_stubBlockLiteral = menuAddress;
+        *_menuLiteral = _stubEntry;
+    }
 }
 
 void ExitComboPatch::Deactivate()

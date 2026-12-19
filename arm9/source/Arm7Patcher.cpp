@@ -25,6 +25,7 @@
 #include "patches/DsiBiosLz77SwiPatch.h"
 #include "Arm7Patcher.h"
 #include "patches/arm9/MenuArm9PatchCode.h"
+#include "patches/arm9/ExitComboPatch.h"
 
 static u32 correctAddress(u32 address, bool runInDSiMode)
 {
@@ -155,9 +156,10 @@ void* Arm7Patcher::ApplyPatches(const LoaderPlatform* loaderPlatform, u32 cheats
         // cheats do, so it does not have to fit the gaps the arm9 patches live in. It only matters
         // with the exit combo, which opens it.
         gMenuBlockAddress = 0;
-        if (exitComboArm9Installed && SECTION_SIZE(patch_menu_arm9) <= MENU_CODE_MAX)
+        if (exitComboArm9Installed && gMenuStubPresent && SECTION_SIZE(patch_menu_arm9) <= MENU_CODE_MAX)
         {
-            const u32 menuBlockStart = (mainMemoryArenaLo + 31) & ~31u;
+            // aligned to its size, the memory protection region of the menu stub covers the block exactly
+            const u32 menuBlockStart = (mainMemoryArenaLo + (MENU_BLOCK_SIZE - 1)) & ~(u32)(MENU_BLOCK_SIZE - 1);
             gMenuBlockAddress = correctAddress(menuBlockStart, runInDSiMode);
             mainMemoryArenaLo = menuBlockStart + MENU_BLOCK_SIZE;
         }

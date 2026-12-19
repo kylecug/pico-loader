@@ -125,15 +125,11 @@ patch_exitcombo_wait_entry:
     cmp r12, #2
     bne 1b
 
-    // The arm7 asked for the menu: the code in the block kept back for it runs, with the
-    // registers as they are, and gives control back when the player is done.
+    // The arm7 asked for the menu: the stub piece (below) opens the memory protection for the
+    // block kept back for the menu and runs it, with the registers as they are; it gives control
+    // back when the player is done.
     stmfd sp!, {lr}
     ldr r12, patch_exitcombo_wait_menu_address
-    add r12, r12, #0x3500 // the mailbox in the block of the menu, word 3: a mark for the arm7, "about to jump"
-    mov lr, #0x0F
-    str lr, [r12, #12]
-    mcr p15, 0, r12, c7, c10, 1
-    sub r12, r12, #0x3500
     mov lr, pc
     bx r12
     ldmfd sp!, {lr}
@@ -157,7 +153,7 @@ patch_exitcombo_wait_teardown_address:
     .word 0
 .global patch_exitcombo_wait_menu_address
 patch_exitcombo_wait_menu_address:
-    .word 0 // the menu in the block of main memory kept back for it, set once that is known
+    .word 0 // the menu stub piece (it runs the menu), set once the block is known
 
 // ---------------------------------------------------------------- teardown
 // r1 = block, r2 = 0, r3 = 0x04000000. Never returns.
@@ -196,5 +192,48 @@ patch_exitcombo_teardown_resetpool_address:
 .global patch_exitcombo_teardown_bootloaderbinaries_address
 patch_exitcombo_teardown_bootloaderbinaries_address:
     .word 0
+
+// ---------------------------------------------------------------- menu stub
+// An optional piece: it only goes in when the patch heap has room left after the others. Called by
+// the wait piece with lr = the way back, r1 = the exit request block, r0, r2 and r3 as the wait
+// piece has them, all of which it keeps.
+// The game sets up the memory protection of the arm9 as it likes, and the block of main memory kept
+// back for the menu (in the arena of the arm7) may be a place the arm9 may not run code from. Region 7
+// has the highest priority of the eight, so it is taken over for the block (16 KiB, aligned to it)
+// with full access, and put back as it was when the menu is done. The menu never uses the bios
+// and runs with the interrupts off, which the region 7 of the sdk is for.
+.section "patch_exitcombo_menustub", "ax"
+.global patch_exitcombo_menustub_entry
+.type patch_exitcombo_menustub_entry, %function
+patch_exitcombo_menustub_entry:
+    stmfd sp!, {r0-r3, r12, lr}
+    ldr r12, patch_exitcombo_menustub_block_address
+    mrc p15, 0, r0, c6, c7, 0 // region 7 as it is
+    mrc p15, 0, r2, c5, c0, 2 // data access rights of the regions
+    mrc p15, 0, r3, c5, c0, 3 // instruction access rights
+    stmfd sp!, {r0, r2, r3}
+    orr r0, r12, #0x1B // the block, 16 KiB, enabled
+    mcr p15, 0, r0, c6, c7, 0
+    bic r2, r2, #0xF0000000
+    orr r2, r2, #0x30000000 // region 7: full access
+    mcr p15, 0, r2, c5, c0, 2
+    bic r3, r3, #0xF0000000
+    orr r3, r3, #0x30000000
+    mcr p15, 0, r3, c5, c0, 3
+    mov r2, #0x0F
+    add r0, r12, #0x3500 // the mailbox of the menu, word 3: a mark for the arm7, "about to jump"
+    str r2, [r0, #12]
+    mcr p15, 0, r0, c7, c10, 1
+    mov lr, pc
+    bx r12
+    ldmfd sp!, {r0, r2, r3}
+    mcr p15, 0, r3, c5, c0, 3
+    mcr p15, 0, r2, c5, c0, 2
+    mcr p15, 0, r0, c6, c7, 0
+    ldmfd sp!, {r0-r3, r12, lr}
+    bx lr
+.global patch_exitcombo_menustub_block_address
+patch_exitcombo_menustub_block_address:
+    .word 0 // the block of the menu, set once it is known
 
 .end
