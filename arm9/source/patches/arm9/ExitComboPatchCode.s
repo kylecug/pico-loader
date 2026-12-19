@@ -211,10 +211,10 @@ patch_exitcombo_menustub_entry:
     mrc p15, 0, r2, c6, c2, 0
     mrc p15, 0, r3, c6, c3, 0
     stmfd sp!, {r0, r2, r3}
-    ldr r1, =0x027FF017 // the shared region
+    ldr lr, =0x027FF017 // the shared region (not r1: it is the exit request block, the menu wants it)
     mov r0, #0x35 // region 0: 0x00000000, 128 MiB, enabled
     mcr p15, 0, r0, c6, c0, 0
-    cmp r2, r1
+    cmp r2, lr
     movne r0, #0 // region 2: off
     mcrne p15, 0, r0, c6, c2, 0
     mov r0, #0x08000000
