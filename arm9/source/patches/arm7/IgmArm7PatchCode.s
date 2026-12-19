@@ -506,8 +506,8 @@ igmWaitGuide:    .word 130000     // for now (a test build) about 30 s without a
 igmPollDelay:    .word 2000
 igmGuideMagic:   .word 0x534D4749 // 'IGMS'
 igmLogMagic:     .word 0x4C4D4749 // 'IGML'
-igmGuidePolls:   .word 60000
-igmGuideGap:     .word 3000
+igmGuidePolls:   .word 3000      // about 11 s
+igmGuideGap:     .word 40000     // about 4 ms between two polls: the DSpico is busy with its sd card meanwhile
 .global patch_igm_arm7_menu_block
 patch_igm_arm7_menu_block:
     .word 0 // the block of main memory of the menu of the arm9, set when the patch is placed
