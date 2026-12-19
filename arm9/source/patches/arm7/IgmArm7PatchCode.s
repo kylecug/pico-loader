@@ -398,6 +398,11 @@ guideOpen:
     bl igmXfer
     tst r9, #0x80000000
     bne guideTimeout
+    mov r0, #0x2F00 // the open request is with the DSpico, now the wait for it
+    mov r1, #0
+    mov r2, #0
+    mov r3, #0
+    bl igmLog
     b guideWait
 
 guideMove:
@@ -498,8 +503,15 @@ guideWait:
     bne guideTimeout
     mov r1, r0, lsr #24
     cmp r1, #2
-    moveq r0, #1
-    beq guideOut
+    bne 2f
+    mov r1, r0 // ready: tell the DSpico how long it took (the polls left) and the status word
+    mov r0, #0x3000
+    mov r2, r10
+    mov r3, #0
+    bl igmLog
+    mov r0, #1
+    b guideOut
+2:
     cmp r1, #3
     beq guideError
     ldr r0, igmGuideGap
@@ -507,6 +519,11 @@ guideWait:
     subs r10, r10, #1
     bne 1b
 guideTimeout:
+    mov r0, #0x3100 // no answer, or not ready in time: the polls left, the bits of the transfer
+    mov r1, r10
+    mov r2, r9
+    mov r3, #0
+    bl igmLog
     mov r0, #0xEF
     b guideOut
 guideError:
