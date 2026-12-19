@@ -221,7 +221,7 @@ patch_exitcombo_menustub_entry:
     add r0, r0, #0x35 // region 3: 0x08000000, 128 MiB, enabled
     mcr p15, 0, r0, c6, c3, 0
     mov r2, #0x0F
-    add r0, r12, #0x3500 // the mailbox of the menu, word 3: a mark for the arm7, "about to jump"
+    add r0, r12, #0xE700 // the mailbox of the menu, word 3: a mark for the arm7, "about to jump"
     str r2, [r0, #12]
     mcr p15, 0, r0, c7, c10, 1
     mov lr, pc

@@ -159,8 +159,17 @@ void* Arm7Patcher::ApplyPatches(const LoaderPlatform* loaderPlatform, u32 cheats
         if (exitComboArm9Installed && gMenuStubPresent && SECTION_SIZE(patch_menu_arm9) <= MENU_CODE_MAX)
         {
             const u32 menuBlockStart = (mainMemoryArenaLo + 31) & ~31u;
-            gMenuBlockAddress = correctAddress(menuBlockStart, runInDSiMode);
-            mainMemoryArenaLo = menuBlockStart + MENU_BLOCK_SIZE;
+            // the block has to stay inside main memory below the shared memory, with room to spare
+            const u32 mainMemoryLimit = runInDSiMode ? 0x02FF0000u : 0x023F0000u;
+            if (menuBlockStart + MENU_BLOCK_SIZE <= mainMemoryLimit)
+            {
+                gMenuBlockAddress = correctAddress(menuBlockStart, runInDSiMode);
+                mainMemoryArenaLo = menuBlockStart + MENU_BLOCK_SIZE;
+            }
+            else
+            {
+                LOG_DEBUG("No room for the menu block\n");
+            }
         }
 
 

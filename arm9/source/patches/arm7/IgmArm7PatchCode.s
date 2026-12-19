@@ -22,7 +22,9 @@
 
 .equ IGM_TEST_BASE,   0x02080000 // what is backed up: main memory
 .equ IGM_TEST_BLOCKS, 96         // blocks of 512 bytes, 48 KiB
-.equ MENU_MBOX,       0x3500     // the mailbox in the block of the arm9 menu: command, request, result
+.equ MENU_PAGE,       0x2000     // in the block of the arm9 menu: the page of the reader (24 KiB)
+.equ MENU_MBOX,       0xE700     // the mailbox in the block: command, request, result, mark, argument, value
+.equ MENU_PATH,       0xE720     // the path of the guide (written by the loader of the arm7)
 
 .macro bswap rd, rs, tmp
     eor \tmp, \rs, \rs, ror #16
@@ -435,13 +437,141 @@ igmMenuLayer:
     b 9f
 5:
     mov r0, r2
+    cmp r2, #0x100
+    blo 10f
+    ldr r1, [r6, #16] // the argument
+    bl igmGuide // the reader of text files
+    b 11f
+10:
     bl igmCore
+11:
     mov r2, #0
     str r2, [r6, #4]
     str r0, [r6, #8] // the result
     b 1b
 9:
     ldmfd sp!, {r4-r6, pc}
+
+// The reader of text files (layer 4 of the menu of the arm9): it asks, this side talks to the DSpico.
+// r0 = the request (0x100 open the file of the path in the block, 0x101 move, 0x102 bring the page into the block,
+// 0x103 close), r1 = the argument (the move). Returns r0 = 1 done, 0x80 + n the DSpico said error n, 0xEE it
+// was not asked something it knows, 0xEF no answer in time. Keeps r4-r11.
+igmGuide:
+    stmfd sp!, {r4-r11, lr}
+    mov r9, #0
+    ldr r7, patch_igm_arm7_menu_block
+    cmp r7, #0
+    moveq r0, #0xEE
+    beq guideOut
+    cmp r0, #0x100
+    beq guideOpen
+    cmp r0, #0x101
+    beq guideMove
+    cmp r0, #0x102
+    beq guidePage
+    cmp r0, #0x103
+    beq guideClose
+    mov r0, #0xEE
+    b guideOut
+
+guideOpen:
+    add r10, r7, #MENU_PAGE // the page buffer is the room to build the 512 bytes in
+    mov r0, r10
+    mov r1, #0
+    mov r2, #128
+1:
+    str r1, [r0], #4
+    subs r2, r2, #1
+    bne 1b
+    ldr r1, igmGuideMagic
+    str r1, [r10]
+    add r1, r7, #MENU_PATH
+    add r2, r10, #8
+    mov r3, #250
+2:
+    ldrb r0, [r1], #1
+    strb r0, [r2], #1
+    cmp r0, #0
+    beq 3f
+    subs r3, r3, #1
+    bne 2b
+3:
+    mov r0, #0xC3000000
+    mov r1, #0
+    ldr r2, igmSetWrite512
+    mov r3, r10
+    mov r4, #128
+    mov r5, #2
+    bl igmXfer
+    tst r9, #0x80000000
+    bne guideTimeout
+    b guideWait
+
+guideMove:
+    mov r0, #0xC4000000
+    orr r0, r0, r1, lsl #16
+    add r2, r7, #MENU_MBOX
+    ldr r1, [r2, #20] // the value (the percent)
+    bl igmRequest
+    tst r9, #0x80000000
+    bne guideTimeout
+    b guideWait
+
+guidePage:
+    add r10, r7, #MENU_PAGE
+    mov r11, #0
+1:
+    orr r0, r11, #0xC6000000
+    mov r1, #0
+    ldr r2, igmSetRead512
+    mov r3, r10
+    mov r4, #128
+    mov r5, #0
+    bl igmXfer
+    tst r9, #0x80000000
+    bne guideTimeout
+    add r10, r10, #512
+    add r11, r11, #1
+    cmp r11, #48
+    bne 1b
+    mov r0, #1
+    b guideOut
+
+guideClose:
+    mov r0, #0xC7000000
+    mov r1, #0
+    bl igmRequest
+    mov r0, #1
+    b guideOut
+
+// until the DSpico has the page ready (state 2) or says error (state 3)
+guideWait:
+    ldr r10, igmGuidePolls
+1:
+    mov r0, #0xC5000000
+    mov r1, #0
+    bl igmInfo
+    tst r9, #0x80000000
+    bne guideTimeout
+    mov r1, r0, lsr #24
+    cmp r1, #2
+    moveq r0, #1
+    beq guideOut
+    cmp r1, #3
+    beq guideError
+    ldr r0, igmGuideGap
+    bl igmGap
+    subs r10, r10, #1
+    bne 1b
+guideTimeout:
+    mov r0, #0xEF
+    b guideOut
+guideError:
+    mov r0, r0, lsr #16
+    and r0, r0, #0x7F
+    orr r0, r0, #0x80
+guideOut:
+    ldmfd sp!, {r4-r11, pc}
 
 // r1 = the exit request block. Returns r0 = 1 to open the pause, 0 to let the game go on.
 .global patch_igm_arm7_entry
@@ -464,6 +594,8 @@ igmTest:
     moveq r3, #2 // Y
     tst r0, #2
     moveq r3, #3 // B
+    tst r0, #8
+    moveq r3, #4 // Start: the reader of text files
     cmp r3, #0
     beq 1f
     mov r0, r3
@@ -551,6 +683,9 @@ igmMagicDone:    .word 0x4B524153 // + 3: it is done
 igmWaitShort:    .word 3500       // polls of the mailbox, about 8 s (a darkened screen, a colour)
 igmWaitLong:     .word 250000     // and about 10 minutes (the menu)
 igmPollDelay:    .word 20000
+igmGuideMagic:   .word 0x534D4749 // 'IGMS'
+igmGuidePolls:   .word 60000
+igmGuideGap:     .word 3000
 igmPattern:      .word 0xA5A5A5A5
 igmMenuFirst:    .word 0xE92D5FFF // stmfd sp!, {r0-r12, lr}: the first instruction of the menu
 .global patch_igm_arm7_menu_block

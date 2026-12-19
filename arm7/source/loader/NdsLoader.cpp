@@ -656,6 +656,25 @@ void NdsLoader::ApplyArm7Patches()
     char* bannerSavePathPtr = (char*)receiveFromArm9();
     _keepDsiBios = receiveFromArm9() != 0;
     const u32 patchSpaceSize = receiveFromArm9();
+    u8* menuBlock = (u8*)receiveFromArm9();
+    if (menuBlock != nullptr)
+    {
+        // the guide: the .txt next to the rom with the same name. The place in the block is the path of the
+        // menu of the arm9 (MENU_PATH, MenuArm9PatchCode.s)
+        char* guidePath = (char*)(menuBlock + 0xE720);
+        strncpy(guidePath, _romPath, 255);
+        guidePath[255] = 0;
+        char* dot = strrchr(guidePath, '.');
+        char* slash = strrchr(guidePath, '/');
+        if (dot != nullptr && (slash == nullptr || dot > slash) && strlen(dot) >= 4)
+        {
+            strcpy(dot, ".txt");
+        }
+        else if (strlen(guidePath) + 4 < 255)
+        {
+            strcat(guidePath, ".txt");
+        }
+    }
     if (cheatsPtr != nullptr && _cheats != nullptr)
     {
         memcpy(cheatsPtr, _cheats, _cheats->length);

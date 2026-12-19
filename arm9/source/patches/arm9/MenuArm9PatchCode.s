@@ -9,21 +9,25 @@
 // the room it wants, and the exit combo's wait piece calls it when the arm7 asks for it.
 // Position independent: only pc relative references, it runs wherever the block is.
 //
-// The block (MENU_BLOCK_SIZE = 0x4000):
-//   0x0000  this code and its data (at most 0x1400)
-//   0x1400  what the menu overwrites in vram bank H (0x2000 bytes), kept for the way out
-//   0x3400  the display registers and the palette as they were
-//   0x3500  the mailbox to the arm7: command, request, result (one cache line)
-//   0x4000  top of the stack
+// The block (MENU_BLOCK_SIZE = 0x10000):
+//   0x0000  this code and its data (at most 0x2000)
+//   0x2000  the page of the reader, as the DSpico drew it: 24 KiB, 4 bits a pixel, in the order of the tiles
+//   0x8000  what the menu overwrites in vram bank H (0x6600 bytes at most), kept for the way out
+//   0xE600  the display registers and the palette as they were
+//   0xE700  the mailbox to the arm7: command, request, result, mark, argument, value (one cache line)
+//   0xE720  the path of the guide (UTF-8, 256 bytes), written by the arm7 loader
+//   0x10000 top of the stack
 //
 // What the arm7 asks for (command in the mailbox): 1 darken the screens for two seconds,
 // 2 fill the screen of engine B with one colour for two seconds, 3 the menu: pick a step of the
 // backup rehearsal, the arm7 runs it and the result is shown. All registers are kept.
 
-.equ MENU_BACKUP, 0x1400
-.equ MENU_STATE,  0x3400
-.equ MENU_MBOX,   0x3500
-.equ MENU_STACK,  0x4000
+.equ MENU_PAGE,   0x2000
+.equ MENU_BACKUP, 0x8000
+.equ MENU_STATE,  0xE600
+.equ MENU_MBOX,   0xE700
+.equ MENU_PATH,   0xE720
+.equ MENU_STACK,  0x10000
 
 // A progress mark in the mailbox (word 3): the arm7 reads it when it gives up waiting and tells by
 // tones how far this code got. Keeps every register.
@@ -69,6 +73,8 @@ menuEntry:
     beq layerColor
     cmp r0, #3
     beq layerMenu
+    cmp r0, #4
+    beq layerGuide
 menuDone:
     mark 6 // done
     ldr r0, magicDone
@@ -149,6 +155,7 @@ layerColor:
 // r9 the result shown, r10 the stack of the game (kept)
 layerMenu:
     mark 3
+    mov r11, #(0x2000 / 4)
     bl menuSetup
     mark 4 // the menu is set up
     mov r6, #0
@@ -208,6 +215,7 @@ gotResult:
     mov r9, r1
     b redraw
 menuClose:
+    mov r11, #(0x2000 / 4)
     // wait until A and B are let go (3 seconds at most), or the game sees the closing press as its own
     mov r9, #180
 1:
@@ -391,7 +399,7 @@ menuSetup:
     strb r3, [r0]
     ldr r0, vramHLcdc
     add r1, r4, #MENU_BACKUP
-    mov r2, #(0x2000 / 4)
+    mov r2, r11 // the words of bank H to keep
 4:
     ldr r3, [r0], #4
     str r3, [r1], #4
@@ -435,6 +443,178 @@ menuSetup:
     str r1, [r0]
     ldmfd sp!, {r0-r3, pc}
 
+// ---------------------------------------------------------------- 4: the reader of text files
+// The DSpico draws the page (a text file of the sd card, as the guide of SuperFW shows it), the arm7 brings it
+// into the block, this code puts it in vram bank H as the tiles of a background of engine B. Up / down move a line,
+// left / right a screen, L / R a tenth of the text, B closes. The file is opened by the arm7 (request 0x100), a move
+// is request 0x101 (argument = the move of the firmware), the page request 0x102, the end 0x103.
+// r4 block, r5 exit block, r7 key register, r8 keys held before, r9 frames held, r10 the stack of the game (kept)
+layerGuide:
+    mark 3
+    mov r11, #(0x6600 / 4)
+    bl menuSetup
+    bl guideScreen
+    mark 4
+    mov r0, #0x100
+    mov r1, #0
+    bl mboxRequest
+    cmp r0, #1
+    bne guideLeave // no file, or the DSpico did not answer
+    bl guideShow
+    ldr r7, regKeys
+    ldrh r8, [r7]
+    mvn r8, r8
+    bic r8, r8, #0xFC00
+    mov r9, #0
+guideLoop:
+    mov r0, #1
+    bl waitFrames
+    ldrh r0, [r7]
+    mvn r0, r0
+    bic r0, r0, #0xFC00 // what is held now
+    bic r1, r0, r8 // newly pressed
+    cmp r0, r8
+    movne r9, #0
+    addeq r9, r9, #1
+    mov r8, r0
+    tst r1, #0x02 // B
+    bne guideLeave
+    // a held direction key goes on after a while: every third frame after 15
+    mov r2, #0
+    cmp r9, #15
+    blt 1f
+    cmp r9, #0x10000
+    bge 1f
+    sub r3, r9, #15
+2:
+    cmp r3, #3
+    subge r3, r3, #3
+    bge 2b
+    cmp r3, #0
+    andeq r2, r0, #0xF0
+1:
+    orr r1, r1, r2 // pressed, or repeating
+    mov r6, #0
+    tst r1, #0x40 // up: a line back
+    movne r6, #2
+    tst r1, #0x80 // down: a line on
+    movne r6, #1
+    tst r1, #0x20 // left: a screen back
+    movne r6, #4
+    tst r1, #0x10 // right: a screen on
+    movne r6, #3
+    tst r1, #0x200 // L
+    movne r6, #9
+    tst r1, #0x100 // R
+    movne r6, #10
+    cmp r6, #0
+    beq guideLoop
+    mov r0, #0x101
+    mov r1, r6
+    bl mboxRequest
+    cmp r0, #1
+    bne guideLoop
+    bl guideShow
+    b guideLoop
+guideLeave:
+    // wait until the key that closed it is let go, or the game sees it as its own
+    mov r9, #180
+1:
+    mov r0, #1
+    bl waitFrames
+    ldr r7, regKeys
+    ldrh r0, [r7]
+    mvn r0, r0
+    tst r0, #0x3FF
+    beq 2f
+    subs r9, r9, #1
+    bne 1b
+2:
+    mov r11, #(0x6600 / 4)
+    bl menuRestore
+    mov r0, #0x103
+    mov r1, #0
+    bl mboxRequest
+    b menuDone
+
+// A request to the arm7 and its answer. r0 = the request (the word the arm7 acts on), r1 = the argument.
+// Returns r0 = the result (1 = done, 0xEE = no answer in time). Keeps the rest.
+mboxRequest:
+    stmfd sp!, {r2, r3, r12, lr}
+    add r12, r4, #MENU_MBOX
+    mov r2, #0
+    str r2, [r12, #8] // no result yet
+    str r1, [r12, #16] // the argument
+    str r0, [r12, #4] // the request, last: the arm7 looks at it
+    mcr p15, 0, r12, c7, c10, 1
+    mov r2, #0
+    mcr p15, 0, r2, c7, c10, 4
+    ldr r3, resultLimit
+1:
+    mcr p15, 0, r12, c7, c6, 1 // the arm7 writes the result behind the cache
+    ldr r0, [r12, #8]
+    cmp r0, #0
+    bne 2f
+    subs r3, r3, #1
+    bne 1b
+    mov r0, #0xEE
+2:
+    ldmfd sp!, {r2, r3, r12, pc}
+
+// The background of the reader: the map is the tiles in order (32 x 24 entries of a 32 x 32 map at 0x6000 of the
+// bank, the way the page is in order), the colours are 0 = the background and 15 = the text.
+guideScreen:
+    stmfd sp!, {r0-r3, lr}
+    ldr r0, tilesBase
+    add r0, r0, #0x6000
+    mov r1, #0x10000 // the entries 0 and 1 (two entries a word)
+    ldr r3, mapEntries
+    mov r2, #(32 * 32 / 2)
+1:
+    str r1, [r0], #4
+    add r1, r1, r3 // two entries on
+    subs r2, r2, #1
+    bne 1b
+    // (the rows 24..31 of the map point at tiles that are not there: they are off screen)
+    ldr r0, regPalB
+    ldr r1, palBg
+    strh r1, [r0]
+    ldr r1, palFg
+    strh r1, [r0, #30]
+    add r12, r4, #MENU_STATE
+    ldr r2, [r12, #0x10] // the background engine B uses
+    ldr r0, regBgcntB
+    add r0, r0, r2, lsl #1
+    mov r1, #0xC00 // the tiles from the start of the bank, the map at 0x6000
+    strh r1, [r0]
+    ldmfd sp!, {r0-r3, pc}
+
+// Asks for the page, and puts it in the tiles of the background.
+guideShow:
+    stmfd sp!, {r0-r3, lr}
+    mov r0, #0x102
+    mov r1, #0
+    bl mboxRequest
+    cmp r0, #1
+    bne 9f
+    add r0, r4, #MENU_PAGE
+    mov r3, r0
+    mov r2, #(0x6000 / 32)
+1:
+    mcr p15, 0, r3, c7, c6, 1 // what the arm7 brought is in memory, not in the cache
+    add r3, r3, #32
+    subs r2, r2, #1
+    bne 1b
+    ldr r1, tilesBase
+    mov r3, #(0x6000 / 4)
+2:
+    ldr r2, [r0], #4
+    str r2, [r1], #4
+    subs r3, r3, #1
+    bne 2b
+9:
+    ldmfd sp!, {r0-r3, pc}
+
 // And back: the display as it was, bank H as it was.
 menuRestore:
     stmfd sp!, {r0-r3, lr}
@@ -466,7 +646,7 @@ menuRestore:
     strb r3, [r0]
     ldr r0, vramHLcdc
     add r1, r4, #MENU_BACKUP
-    mov r2, #(0x2000 / 4)
+    mov r2, r11 // the words of bank H to put back
 2:
     ldr r3, [r1], #4
     str r3, [r0], #4
@@ -504,6 +684,7 @@ palFg:        .word 0x7FFF
 spinLimit:    .word 2000000
 resultLimit:  .word 20000000
 fontRows:     .word 1520
+mapEntries:   .word 0x00020002 // two entries on (the tile numbers go up by one a halfword)
 
 strTitle:  .asciz "DSpico menu test (diagnostic)"
 strHelp1:  .asciz "Up/Down: choose   A: run"
