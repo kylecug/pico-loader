@@ -164,6 +164,8 @@ pause:
     bic r2, r2, #0x7F
     strh r2, [r3]
 
+    bl pauseBeep // a short tone: the menu is open (it is part of this patch, whatever else is in)
+
     ldr r0, patch_exitcombo_arm7_igm_address
     cmp r0, #0
     beq 3f // no room for the rehearsal in the patch heap of this game: pause without it
@@ -288,6 +290,29 @@ pauseFinish:
 
 pauseExit:
     b park
+
+// A short tone, 800 Hz for about 0.2 s, on the psg channel 8, then muted again by the master volume.
+// Uses r0, r2, r3.
+pauseBeep:
+    ldr r3, regSoundCnt
+    ldr r2, beepMaster
+    strh r2, [r3]
+    ldr r3, beepChannel
+    ldr r2, beepTone
+    strh r2, [r3, #8]
+    ldr r2, beepStart
+    str r2, [r3]
+    ldr r0, beepLength
+1:
+    subs r0, r0, #1
+    bne 1b
+    mov r2, #0
+    str r2, [r3]
+    ldr r3, regSoundCnt
+    ldrh r2, [r3]
+    bic r2, r2, #0x7F
+    strh r2, [r3]
+    bx lr
 
 
 park:
@@ -429,6 +454,16 @@ regDmaBase:
 
 regSoundCnt:
     .word 0x04000500
+beepMaster:
+    .word 0x807F // master on, full volume
+beepChannel:
+    .word 0x04000480 // psg channel 8
+beepTone:
+    .word 0xF5C6 // 800 Hz
+beepStart:
+    .word 0xE440007F // start, psg, duty, centre, full volume
+beepLength:
+    .word 1600000
 
 regIpcSync:
     .word 0x04000180
