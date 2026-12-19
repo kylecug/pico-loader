@@ -380,6 +380,7 @@ igmMenuLayer:
     str r4, [r6]
     str r2, [r6, #4]
     str r2, [r6, #8]
+    str r2, [r6, #12]
     ldr r2, igmMagicReq
     str r2, [r5, #0xC] // comboMagic: the arm9 sees it in its wait loop and runs the menu
     cmp r4, #3
@@ -397,7 +398,21 @@ igmMenuLayer:
     bl igmGap
     subs r4, r4, #1
     bne 1b
-    b 9f // the arm9 did not answer: give up
+    // the arm9 did not answer: tell how far it got. Its progress mark (word 3 of the mailbox) in
+    // short tones, one very long tone when there is none, it never ran the menu code.
+    ldr r0, [r6, #12]
+    cmp r0, #0
+    beq 7f
+    cmp r0, #9
+    movhi r0, #9
+    ldr r1, igmShort
+    bl igmBeepN
+    b 9f
+7:
+    ldr r0, igmVeryLong
+    ldr r1, igmToneMid
+    bl igmTone
+    b 9f
 5:
     mov r0, r2
     bl igmCore

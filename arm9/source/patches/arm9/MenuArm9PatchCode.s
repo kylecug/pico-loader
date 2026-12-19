@@ -25,6 +25,17 @@
 .equ MENU_MBOX,   0x3500
 .equ MENU_STACK,  0x4000
 
+// A progress mark in the mailbox (word 3): the arm7 reads it when it gives up waiting and tells by
+// tones how far this code got. Uses r12.
+.macro mark n
+    mov r12, #\n
+    str r12, [r4, #(MENU_MBOX + 12)]
+    add r12, r4, #MENU_MBOX
+    mcr p15, 0, r12, c7, c10, 1
+    mov r12, #0
+    mcr p15, 0, r12, c7, c10, 4
+.endm
+
 .global patch_menu_arm9_entry
 .type patch_menu_arm9_entry, %function
 patch_menu_arm9_entry:
@@ -34,9 +45,11 @@ menuEntry:
     mov r5, r1 // r5 = the exit request block (the arm7 reads comboMagic there)
     mov r10, sp
     add sp, r4, #MENU_STACK
+    mark 1 // entered, the stack is the block's
     add r6, r4, #MENU_MBOX
     mcr p15, 0, r6, c7, c6, 1 // the arm7 wrote it behind the cache
     ldr r0, [r6]
+    mark 2 // the command is read
     cmp r0, #1
     beq layerDim
     cmp r0, #2
@@ -44,6 +57,7 @@ menuEntry:
     cmp r0, #3
     beq layerMenu
 menuDone:
+    mark 6 // done
     ldr r0, magicDone
     str r0, [r5, #0x0C] // exit_request_block_t::comboMagic
     mcr p15, 0, r5, c7, c10, 1 // clean its line
@@ -87,11 +101,14 @@ layerDim:
     ldr r7, regBrightB
     ldrh r8, [r6]
     ldrh r9, [r7]
+    mark 3
     ldr r0, dimValue
     strh r0, [r6]
     strh r0, [r7]
+    mark 4 // the screens are dark
     mov r0, #120
     bl waitFrames
+    mark 5 // the wait is over
     strh r8, [r6]
     strh r9, [r7]
     b menuDone
@@ -103,26 +120,31 @@ layerColor:
     ldr r11, regPowcnt
     ldr r8, [r6]
     ldrh r9, [r7]
-    ldrh r12, [r11]
-    orr r0, r12, #0x200 // engine B on
+    ldrh r3, [r11]
+    mark 3
+    orr r0, r3, #0x200 // engine B on
     orr r0, r0, #1
     strh r0, [r11]
     ldr r0, displayOnly
     str r0, [r6]
     ldr r0, colorGreen
     strh r0, [r7]
+    mark 4 // the colour is on
     mov r0, #120
     bl waitFrames
+    mark 5 // the wait is over
     strh r9, [r7]
     str r8, [r6]
-    strh r12, [r11]
+    strh r3, [r11]
     b menuDone
 
 // ---------------------------------------------------------------- 3: the menu
 // r4 block, r5 exit block, r6 the chosen step (0..5), r7 key register, r8 keys held before,
 // r9 the result shown, r10 the stack of the game (kept)
 layerMenu:
+    mark 3
     bl menuSetup
+    mark 4 // the menu is set up
     mov r6, #0
     mov r9, #0
     ldr r7, regKeys
