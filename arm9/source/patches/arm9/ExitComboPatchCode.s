@@ -197,29 +197,29 @@ patch_exitcombo_teardown_bootloaderbinaries_address:
 // An optional piece: it only goes in when the patch heap has room left after the others. Called by
 // the wait piece with lr = the way back, r1 = the exit request block, r0, r2 and r3 as the wait
 // piece has them, all of which it keeps.
-// The game sets up the memory protection of the arm9 as it likes, and the block of main memory kept
-// back for the menu (in the arena of the arm7) may be a place the arm9 may not run code from. Region 7
-// has the highest priority of the eight, so it is taken over for the block (16 KiB, aligned to it)
-// with full access, and put back as it was when the menu is done. The menu never uses the bios
-// and runs with the interrupts off, which the region 7 of the sdk is for.
+// The game sets up the memory protection of the arm9 as it likes. Like nds-bootstrap does before its
+// menu (changeMpu / revertMpu): region 0 becomes the first 128 MiB, region 2 is switched off unless it
+// is the shared region, region 3 becomes the 128 MiB of the cartridge area, and all three are put back
+// as they were when the menu is done. The access rights are not touched.
 .section "patch_exitcombo_menustub", "ax"
 .global patch_exitcombo_menustub_entry
 .type patch_exitcombo_menustub_entry, %function
 patch_exitcombo_menustub_entry:
     stmfd sp!, {r0-r3, r12, lr}
     ldr r12, patch_exitcombo_menustub_block_address
-    mrc p15, 0, r0, c6, c7, 0 // region 7 as it is
-    mrc p15, 0, r2, c5, c0, 2 // data access rights of the regions
-    mrc p15, 0, r3, c5, c0, 3 // instruction access rights
+    mrc p15, 0, r0, c6, c0, 0 // regions 0, 2 and 3 as they are
+    mrc p15, 0, r2, c6, c2, 0
+    mrc p15, 0, r3, c6, c3, 0
     stmfd sp!, {r0, r2, r3}
-    orr r0, r12, #0x1B // the block, 16 KiB, enabled
-    mcr p15, 0, r0, c6, c7, 0
-    bic r2, r2, #0xF0000000
-    orr r2, r2, #0x30000000 // region 7: full access
-    mcr p15, 0, r2, c5, c0, 2
-    bic r3, r3, #0xF0000000
-    orr r3, r3, #0x30000000
-    mcr p15, 0, r3, c5, c0, 3
+    ldr r1, =0x027FF017 // the shared region
+    mov r0, #0x35 // region 0: 0x00000000, 128 MiB, enabled
+    mcr p15, 0, r0, c6, c0, 0
+    cmp r2, r1
+    movne r0, #0 // region 2: off
+    mcrne p15, 0, r0, c6, c2, 0
+    mov r0, #0x08000000
+    add r0, r0, #0x35 // region 3: 0x08000000, 128 MiB, enabled
+    mcr p15, 0, r0, c6, c3, 0
     mov r2, #0x0F
     add r0, r12, #0x3500 // the mailbox of the menu, word 3: a mark for the arm7, "about to jump"
     str r2, [r0, #12]
@@ -227,11 +227,12 @@ patch_exitcombo_menustub_entry:
     mov lr, pc
     bx r12
     ldmfd sp!, {r0, r2, r3}
-    mcr p15, 0, r3, c5, c0, 3
-    mcr p15, 0, r2, c5, c0, 2
-    mcr p15, 0, r0, c6, c7, 0
+    mcr p15, 0, r0, c6, c0, 0
+    mcr p15, 0, r2, c6, c2, 0
+    mcr p15, 0, r3, c6, c3, 0
     ldmfd sp!, {r0-r3, r12, lr}
     bx lr
+.pool
 .global patch_exitcombo_menustub_block_address
 patch_exitcombo_menustub_block_address:
     .word 0 // the block of the menu, set once it is known

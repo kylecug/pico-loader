@@ -158,8 +158,7 @@ void* Arm7Patcher::ApplyPatches(const LoaderPlatform* loaderPlatform, u32 cheats
         gMenuBlockAddress = 0;
         if (exitComboArm9Installed && gMenuStubPresent && SECTION_SIZE(patch_menu_arm9) <= MENU_CODE_MAX)
         {
-            // aligned to its size, the memory protection region of the menu stub covers the block exactly
-            const u32 menuBlockStart = (mainMemoryArenaLo + (MENU_BLOCK_SIZE - 1)) & ~(u32)(MENU_BLOCK_SIZE - 1);
+            const u32 menuBlockStart = (mainMemoryArenaLo + 31) & ~31u;
             gMenuBlockAddress = correctAddress(menuBlockStart, runInDSiMode);
             mainMemoryArenaLo = menuBlockStart + MENU_BLOCK_SIZE;
         }
