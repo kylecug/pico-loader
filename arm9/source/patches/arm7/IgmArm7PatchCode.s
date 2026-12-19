@@ -11,8 +11,10 @@
 // Stages:
 //   1 probe the firmware   2 clear and store the blocks   3 commit and wait for the check
 //   4 the crc of the whole against the firmware's   5 fetch every block back and compare
+//   6 really overwrite what was backed up with a pattern and put it back from the DSpico
 // The rehearsal stops after the stage the player picks with a key held together with the combo
-// (up 1, right 2, down 3, left 4, nothing 5), to tell where it goes wrong. A held as well: the
+// (up 1, right 2, down 3, left 4, nothing 5, Start 6: the only one that changes the game's memory
+// while it runs), to tell where it goes wrong. A held as well: the
 // rehearsal only, the game goes on afterwards instead of opening the menu (so that it can be told
 // from a game where the rehearsal is not in the patch heap: there the menu opens all the same).
 // Every wait has a time limit. What is heard, all in one pitch (800 Hz, a small speaker is loudest
@@ -212,6 +214,8 @@ igmTest:
     moveq r1, #3 // down
     tst r0, #0x20
     moveq r1, #4 // left
+    tst r0, #0x08
+    moveq r1, #6 // start
     adrl r2, igmLimit
     str r1, [r2]
     mov r1, #0
@@ -327,6 +331,40 @@ igmTest:
     bne 4b
     cmp r9, #0
     bne igmFailStage
+    stagedone 5
+
+    // 6: overwrite what was backed up with a pattern, then put it back from the DSpico and
+    // check it with the crc the firmware has (r7 from stage 4)
+    mov r8, #6
+    ldr r11, igmTestBase
+    ldr r1, igmPattern
+    mov r2, #(IGM_TEST_BLOCKS * 512 / 4)
+1:
+    str r1, [r11], #4
+    subs r2, r2, #1
+    bne 1b
+    ldr r11, igmTestBase
+    mov r10, #0
+2:
+    orr r0, r10, #0xC1000000 // fetch, region 0, block r10
+    mov r1, #0
+    ldr r2, igmSetRead512
+    mov r3, r11
+    mov r4, #128
+    mov r5, #0 // into the memory
+    bl igmXfer
+    chk
+    add r11, r11, #512
+    add r10, r10, #1
+    cmp r10, #IGM_TEST_BLOCKS
+    bne 2b
+    mvn r0, #0
+    ldr r1, igmTestBase
+    ldr r2, igmTestLength
+    bl igmCrc
+    mvn r0, r0
+    cmp r0, r7
+    bne igmFailStage
 
 igmSucceed:
     cmp r8, #1
@@ -408,6 +446,7 @@ igmGapLen:       .word 1200000    // about 0.15 s
 igmTickLen:      .word 200000     // about 0.03 s
 igmTickGap:      .word 400000     // about 0.05 s
 igmWord:         .word 0
+igmPattern:      .word 0xA5A5A5A5
 igmLimit:        .word 5
 igmNoMenu:       .word 0
 
