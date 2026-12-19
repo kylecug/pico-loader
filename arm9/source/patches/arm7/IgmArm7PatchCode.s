@@ -33,19 +33,6 @@
     eor \rd, \rd, \tmp, lsr #8
 .endm
 
-// the stage k is done: stop here when the stage asked for is up to k
-.macro stagedone k
-    ldr r0, igmLimit
-    cmp r0, #\k
-    ble igmSucceed
-.endm
-
-// after a transfer: leave through the failure when the card did not answer in time
-.macro chk
-    tst r9, #0x80000000
-    bne igmFailStage
-.endm
-
 // One card transfer.
 // r0 = first command word, r1 = second command word, r2 = rom control settings,
 // r3 = data (to read into, to compare with, or to write from), r4 = number of words,
@@ -118,23 +105,6 @@ igmXferTimeout:
     orr r9, r9, #0x80000000
     ldmfd sp!, {r6-r8, pc}
 
-// crc-32 (zlib's) over r2 bytes at r1, r0 = the crc so far (start with all ones, the
-// result is the one's complement of what the firmware reports). Uses r3, r12.
-igmCrc:
-    ldr r3, igmCrcPoly
-1:
-    ldrb r12, [r1], #1
-    eor r0, r0, r12
-    mov r12, #8
-2:
-    movs r0, r0, lsr #1
-    eorcs r0, r0, r3
-    subs r12, r12, #1
-    bne 2b
-    subs r2, r2, #1
-    bne 1b
-    bx lr
-
 // A tone on the psg channel 8 (the sound is muted while the menu runs).
 // r0 = length (loop count), r1 = timer value (the pitch). Uses r2, r3.
 igmTone:
@@ -195,178 +165,6 @@ igmInfo:
     mov r5, #0
     bl igmXfer
     ldmfd sp!, {pc}
-
-// The rehearsal up to the stage r0. Returns r0 = 1 when it passed, else 0x10 (a wrong answer) or
-// 0x20 (no answer in time) plus the stage. Nothing is played. Keeps r4-r11.
-igmCore:
-    stmfd sp!, {r4-r11, lr}
-    adrl r1, igmLimit
-    str r0, [r1]
-    mov r9, #0
-
-    // 1: the card id poll answers "IG" in its upper half when the firmware has the commands
-    mov r8, #1
-    ldr r0, igmCmdPoll
-    mov r1, #0
-    ldr r2, igmSetRead4
-    adrl r3, igmWord
-    mov r4, #1
-    mov r5, #0
-    bl igmXfer
-    chk
-    mov r0, r0, lsr #16
-    ldr r1, igmProbeMagic
-    cmp r0, r1
-    bne igmFailStage // (no new command goes to a firmware that did not say it knows them)
-    stagedone 1
-
-    // 2: clear the area, store the blocks, each with its crc
-    mov r8, #2
-    ldr r0, igmCmdClear
-    mov r1, #0
-    bl igmRequest
-    chk
-    ldr r11, igmTestBase
-    mov r10, #0
-1:
-    mvn r0, #0
-    mov r1, r11
-    mov r2, #512
-    bl igmCrc
-    mvn r1, r0 // the crc to send
-    orr r0, r10, #0xC0000000 // store, region 0, block r10
-    ldr r2, igmSetWrite512
-    mov r3, r11
-    mov r4, #128
-    mov r5, #2
-    bl igmXfer
-    chk
-    add r11, r11, #512
-    add r10, r10, #1
-    cmp r10, #IGM_TEST_BLOCKS
-    bne 1b
-    stagedone 2
-
-    // 3: commit, then wait for the DSpico to have checked the blocks
-    mov r8, #3
-    ldr r0, igmCmdCommit
-    ldr r1, igmTestLength
-    bl igmRequest
-    chk
-    ldr r10, igmPollLimit
-2:
-    mov r0, #0xC8000000 // info, word 0: state, error, commits
-    mov r1, #0
-    bl igmInfo
-    chk
-    mov r1, r0, lsr #24
-    cmp r1, #3 // committed
-    beq 3f
-    cmp r1, #4 // error
-    beq igmFailStage
-    subs r10, r10, #1
-    bne 2b
-    b igmFailStage
-3:
-    stagedone 3
-
-    // 4: its crc of the whole area against ours
-    mov r8, #4
-    mov r0, #0xC8000000
-    orr r0, r0, #2
-    mov r1, #0
-    bl igmInfo
-    chk
-    mov r7, r0
-    mvn r0, #0
-    ldr r1, igmTestBase
-    ldr r2, igmTestLength
-    bl igmCrc
-    mvn r0, r0
-    cmp r0, r7
-    bne igmFailStage
-    stagedone 4
-
-    // 5: and every block back from the DSpico, compared with the memory it came from
-    mov r8, #5
-    mov r9, #0
-    ldr r11, igmTestBase
-    mov r10, #0
-4:
-    orr r0, r10, #0xC1000000 // fetch, region 0, block r10
-    mov r1, #0
-    ldr r2, igmSetRead512
-    mov r3, r11
-    mov r4, #128
-    mov r5, #1
-    bl igmXfer
-    chk
-    add r11, r11, #512
-    add r10, r10, #1
-    cmp r10, #IGM_TEST_BLOCKS
-    bne 4b
-    cmp r9, #0
-    bne igmFailStage
-    stagedone 5
-
-    // 6: overwrite what was backed up with a pattern, then put it back from the DSpico and
-    // check it with the crc the firmware has (r7 from stage 4)
-    mov r8, #6
-    ldr r11, igmTestBase
-    ldr r1, igmPattern
-    mov r2, #(IGM_TEST_BLOCKS * 512 / 4)
-5:
-    str r1, [r11], #4
-    subs r2, r2, #1
-    bne 5b
-    ldr r11, igmTestBase
-    mov r10, #0
-6:
-    orr r0, r10, #0xC1000000 // fetch, region 0, block r10
-    mov r1, #0
-    ldr r2, igmSetRead512
-    mov r3, r11
-    mov r4, #128
-    mov r5, #0 // into the memory
-    bl igmXfer
-    chk
-    add r11, r11, #512
-    add r10, r10, #1
-    cmp r10, #IGM_TEST_BLOCKS
-    bne 6b
-    mvn r0, #0
-    ldr r1, igmTestBase
-    ldr r2, igmTestLength
-    bl igmCrc
-    mvn r0, r0
-    cmp r0, r7
-    bne igmFailStage
-
-igmSucceed:
-    cmp r8, #1
-    beq 1f // (nothing was stored yet)
-    ldr r0, igmCmdClear
-    mov r1, #0
-    bl igmRequest
-1:
-    mov r0, #1
-    ldmfd sp!, {r4-r11, pc}
-
-// r8 = the stage that failed, r9 bit 31 = the card did not answer in time
-igmFailStage:
-    tst r9, #0x80000000
-    bne 2f // a card that did not answer gets no more commands
-    cmp r8, #1
-    beq 2f // (nothing was stored yet)
-    ldr r0, igmCmdClear
-    mov r1, #0
-    bl igmRequest
-2:
-    and r0, r8, #0xF
-    tst r9, #0x80000000
-    orrne r0, r0, #0x20
-    orreq r0, r0, #0x10
-    ldmfd sp!, {r4-r11, pc}
 
 // r0 = the layer asked for (1 darken, 2 one colour, 3 the menu), the arm9 does it. For the menu
 // this side answers its requests: run the rehearsal up to a step, give back the result.
@@ -443,7 +241,7 @@ igmMenuLayer:
     bl igmGuide // the reader of text files
     b 11f
 10:
-    bl igmCore
+    mov r0, #0xEE // (the steps of the old rehearsal are gone)
 11:
     mov r2, #0
     str r2, [r6, #4]
@@ -618,38 +416,7 @@ igmTest:
     mov r0, #0
     ldmfd sp!, {r4, r5, pc}
 1:
-    // the rehearsal: the stage a direction key picks (the keys are active low), A: no menu after it
-    mov r1, #5
-    tst r0, #0x40
-    moveq r1, #1 // up
-    tst r0, #0x10
-    moveq r1, #2 // right
-    tst r0, #0x80
-    moveq r1, #3 // down
-    tst r0, #0x20
-    moveq r1, #4 // left
-    tst r0, #0x08
-    moveq r1, #6 // start
-    mov r5, #0
-    tst r0, #0x01
-    moveq r5, #1 // A
-    mov r0, r1
-    bl igmCore
-    cmp r0, #1
-    beq 2f
-    mov r4, r0 // not passed: N tones, short for a wrong answer, long for no answer in time
-    ldr r1, igmShort
-    tst r4, #0x20
-    ldrne r1, igmLong
-    and r0, r4, #0xF
-    bl igmBeepN
-    mov r0, #0
-    ldmfd sp!, {r4, r5, pc}
-2:
-    ldr r0, igmVeryLong
-    ldr r1, igmToneMid
-    bl igmTone
-    eor r0, r5, #1 // 1 = open the menu, 0 = the game goes on (A held)
+    mov r0, #1 // the plain combo: the pause of the loader
     ldmfd sp!, {r4, r5, pc}
 
 .balign 4
@@ -657,18 +424,10 @@ igmRegCard:      .word 0x040001A0
 igmRegKeys:      .word 0x04000130
 igmRegExtKeys:   .word 0x04000136
 igmRegData:      .word 0x04100010
-igmCrcPoly:      .word 0xEDB88320
-igmProbeMagic:   .word 0x4947
-igmCmdPoll:      .word 0xE4000000 // card id poll
-igmCmdClear:     .word 0xC2000000 // region 0, clear
-igmCmdCommit:    .word 0xC2010000 // region 0, commit (the length is the second word)
 igmSetRead4:     .word 0xA7446000
 igmSetRequest:   .word 0xA0406000
 igmSetRead512:   .word 0xA1444000
 igmSetWrite512:  .word 0xE1486000
-igmTestBase:     .word IGM_TEST_BASE
-igmTestLength:   .word IGM_TEST_BLOCKS * 512
-igmPollLimit:    .word 200000
 igmTimeout:      .word 1500000    // loops of a wait, about a quarter of a second
 igmRegSound:     .word 0x04000500
 igmSoundOn:      .word 0x807F     // master on, full volume
@@ -687,7 +446,6 @@ igmPollDelay:    .word 20000
 igmGuideMagic:   .word 0x534D4749 // 'IGMS'
 igmGuidePolls:   .word 60000
 igmGuideGap:     .word 3000
-igmPattern:      .word 0xA5A5A5A5
 igmMenuFirst:    .word 0xE92D5FFF // stmfd sp!, {r0-r12, lr}: the first instruction of the menu
 .global patch_igm_arm7_menu_block
 patch_igm_arm7_menu_block:
@@ -697,7 +455,6 @@ patch_igm_arm7_menu_literal:
     .word 0 // where the wait piece of the arm9 keeps the address of that menu
 igmBlock:        .word 0
 igmWord:         .word 0
-igmLimit:        .word 5
 
 .pool
 .end
