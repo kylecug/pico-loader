@@ -25,6 +25,7 @@
 .equ MENU_BUF,        0x3000     // in the block of the arm9 menu: the buffer of 512 bytes
 .equ MENU_MBOX,       0x3500     // the mailbox in the block: command, request, result, mark, argument, value
 .equ MENU_PATH,       0x3520     // the path of the guide (written by the loader of the arm7)
+.equ MENU_LOGBUF,     0x3200     // a record for the log of the DSpico (512 bytes, only this side uses it)
 
 .macro bswap rd, rs, tmp
     eor \tmp, \rs, \rs, ror #16
@@ -183,6 +184,35 @@ igmInfo:
     bl igmXfer
     ldmfd sp!, {pc}
 
+// A record for igm.log of the DSpico: r0-r3 = four words. Keeps r4-r11 (and r9 unless a transfer times out: then
+// r9 has bit 31, which the caller of a log does not look at). Uses r0-r3, r12.
+igmLog:
+    stmfd sp!, {r4-r8, lr}
+    ldr r7, patch_igm_arm7_menu_block
+    cmp r7, #0
+    beq 9f
+    add r7, r7, #MENU_LOGBUF
+    mov r8, r9 // (what r9 was)
+    ldr r12, igmLogMagic
+    str r12, [r7]
+    mov r12, #4
+    str r12, [r7, #4]
+    str r0, [r7, #8]
+    str r1, [r7, #12]
+    str r2, [r7, #16]
+    str r3, [r7, #20]
+    mov r0, #0xC9000000
+    mov r1, #0
+    ldr r2, igmSetWrite512
+    mov r3, r7
+    mov r4, #128
+    mov r5, #2
+    mov r9, #0
+    bl igmXfer
+    mov r9, r8
+9:
+    ldmfd sp!, {r4-r8, pc}
+
 // A number, by tones: 1 to 9 short tones, 0 one very long tone, a pause before it. Uses r0, r1.
 igmDigit:
     stmfd sp!, {r4, lr}
@@ -271,6 +301,12 @@ igmMenuLayer:
     str r2, [r6, #12]
     str r2, [r6, #24]
     str r2, [r6, #28]
+    mov r0, #0x1000 // a layer starts: 0x1000 + the layer
+    add r0, r0, r4
+    mov r1, r6
+    ldr r2, patch_igm_arm7_menu_diag
+    mov r3, #0
+    bl igmLog
     ldr r2, igmMagicReq
     str r2, [r5, #0xC] // comboMagic: the arm9 sees it in its wait loop and runs the menu
     cmp r4, #3
@@ -293,6 +329,11 @@ igmMenuLayer:
     bne 1b
     // the arm9 did not answer: tell how far it got. Its progress mark (word 3 of the mailbox) in
     // short tones, one very long tone when there is none, it never ran the menu code.
+    mov r0, #0x2000 // the arm9 stopped answering: 0x2000, the mark, the last request, its answer
+    ldr r1, [r6, #12]
+    ldr r2, [r6, #24]
+    ldr r3, [r6, #28]
+    bl igmLog
     ldr r0, [r6, #12]
     cmp r0, #0
     beq 7f
@@ -342,7 +383,24 @@ igmMenuLayer:
     mov r2, #0
     str r2, [r6, #4]
     str r0, [r6, #8] // the result
-    ldr r0, [r6]
+    ldr r0, [r6, #24]
+    ldr r1, [r6, #16]
+    ldr r2, [r6, #28]
+    ldr r3, [r6, #12]
+    // the log of the DSpico takes a record for each request, the blocks of bank H and of the page come by the
+    // hundred: of those only the first, every sixteenth and the ones that went wrong
+    sub r12, r0, #0x100
+    cmp r12, #2
+    cmpne r12, #4
+    cmpne r12, #5
+    bne 13f
+    cmp r2, #1
+    bne 13f
+    tst r1, #15
+    bne 14f
+13:
+    bl igmLog // the request, its argument, the answer, the mark of the arm9
+14:    ldr r0, [r6]
     cmp r0, #4
     ldreq r4, igmWaitGuide // the reader: this long without a request and the arm7 gives up
     b 1b
@@ -599,6 +657,7 @@ igmWaitGuide:    .word 130000     // for now (a test build) about 30 s without a
 igmPollDelay:    .word 2000
 igmCrcPoly:      .word 0xEDB88320
 igmGuideMagic:   .word 0x534D4749 // 'IGMS'
+igmLogMagic:     .word 0x4C4D4749 // 'IGML'
 igmGuidePolls:   .word 60000
 igmGuideGap:     .word 3000
 igmMenuFirst:    .word 0xE92D5FFF // stmfd sp!, {r0-r12, lr}: the first instruction of the menu
