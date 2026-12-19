@@ -38,6 +38,13 @@ static u32 correctAddress(u32 address, bool runInDSiMode)
     }
 }
 
+static u32 sPatchSpaceSize = 0x840;
+
+u32 Arm7Patcher::GetPatchSpaceSize()
+{
+    return sPatchSpaceSize;
+}
+
 void* Arm7Patcher::ApplyPatches(const LoaderPlatform* loaderPlatform, u32 cheatsLength, u32 languageOverride,
     void*& cheatsPtr, char*& bannerSavePathPtr, bool exitComboArm9Installed, bool& exitComboArm7Installed,
     bool runInDSiMode, bool keepDsiBios) const
@@ -119,6 +126,7 @@ void* Arm7Patcher::ApplyPatches(const LoaderPlatform* loaderPlatform, u32 cheats
             mainMemoryArenaLo += arm7PatchSpaceSize;
         }
 
+        sPatchSpaceSize = arm7PatchSpaceSize;
         patchContext.GetPatchHeap().AddFreeSpace(patchSpaceStart, arm7PatchSpaceSize);
 
         if (cheatsLength > 0)

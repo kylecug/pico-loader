@@ -23,4 +23,9 @@ public:
     void* ApplyPatches(const LoaderPlatform* loaderPlatform, u32 cheatsLength, u32 languageOverride,
         void*& cheatsPtr, char*& bannerSavePathPtr, bool exitComboArm9Installed, bool& exitComboArm7Installed,
         bool runInDSiMode, bool keepDsiBios) const;
+
+    /// @brief The size of the patch space of the arm7 patches that ApplyPatches set up. The arm7
+    ///        copies exactly this much from the shared wram to where the patches run: a patch
+    ///        beyond it never gets there.
+    static u32 GetPatchSpaceSize();
 };

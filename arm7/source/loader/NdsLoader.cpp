@@ -655,6 +655,7 @@ void NdsLoader::ApplyArm7Patches()
     void* cheatsPtr = (void*)receiveFromArm9();
     char* bannerSavePathPtr = (char*)receiveFromArm9();
     _keepDsiBios = receiveFromArm9() != 0;
+    const u32 patchSpaceSize = receiveFromArm9();
     if (cheatsPtr != nullptr && _cheats != nullptr)
     {
         memcpy(cheatsPtr, _cheats, _cheats->length);
@@ -678,8 +679,9 @@ void NdsLoader::ApplyArm7Patches()
             REG_MBK8 = 0;
         }
 
-        // the size Arm7Patcher gives the arm7 patches
-        const u32 patchSpaceSize = 0x840;
+        // patchSpaceSize is what Arm7Patcher gave the arm7 patches, sent with the rest: a patch
+        // beyond it would not get copied (the exit combo and the menu rehearsal are placed there
+        // when the patch space is larger than before)
         auto patchCode = std::make_unique_for_overwrite<u8[]>(patchSpaceSize);
         void* srcAddress = (void*)(((u32)patchSpaceStart & 0x7FFF) + 0x037F8000);
         if ((u32)srcAddress + patchSpaceSize > 0x03800000)

@@ -200,6 +200,8 @@ static void handleApplyArm7PatchesCommand(u32 cheatsLength, u32 languageOverride
     ipc_sendWordDirect((u32)cheats);
     ipc_sendWordDirect((u32)bannerSavePath);
     ipc_sendWordDirect(sKeepDsiBios ? 1 : 0);
+    // the arm7 copies the patches from the shared wram, as many bytes as the patch space has
+    ipc_sendWordDirect(Arm7Patcher::GetPatchSpaceSize());
 }
 
 static void handleSetAPInfoCommand()
