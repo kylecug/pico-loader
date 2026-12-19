@@ -129,6 +129,7 @@ layerColor:
     mark 3
     orr r0, r3, #0x200 // engine B on
     orr r0, r0, #1
+    bic r0, r0, #0x8000 // on the upper screen
     strh r0, [r11]
     ldr r0, displayOnly
     str r0, [r6]
@@ -343,6 +344,7 @@ menuSetup:
     strh r1, [r12, #0x14]
     orr r1, r1, #0x200
     orr r1, r1, #1
+    bic r1, r1, #0x8000 // engine B on the upper screen, whichever way the game has them
     strh r1, [r0] // engine B on
     ldr r0, regDispcntB
     ldr r1, [r0]
