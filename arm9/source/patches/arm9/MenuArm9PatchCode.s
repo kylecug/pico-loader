@@ -80,33 +80,25 @@ menuDone:
     ldmfd sp!, {r0-r12, lr}
     bx lr
 
-// r0 frames to wait (a frame is the line count of the display passing the start of vblank).
-// Keeps everything but r0.
+// r0 frames to wait. A frame is counted each time the line counter goes down (the wrap to line 0), which
+// does not depend on how often it is looked at. Keeps everything but r0.
 waitFrames:
-    stmfd sp!, {r1-r3, lr}
+    stmfd sp!, {r1-r3, r12, lr}
     ldr r1, regVcount
+    ldr r3, spinLimit
+    ldrh r2, [r1] // the line before
 1:
-    ldr r3, spinLimit
-2:
-    ldrh r2, [r1]
-    cmp r2, #192
+    ldrh r12, [r1]
+    cmp r12, r2
+    mov r2, r12
+    bhs 2f // not wrapped
+    subs r0, r0, #1 // wrapped: one frame
     beq 3f
+2:
     subs r3, r3, #1
-    bne 2b
-    b 6f
+    bne 1b // gave up looking: the wait is over anyway
 3:
-    ldr r3, spinLimit
-4:
-    ldrh r2, [r1]
-    cmp r2, #192
-    bne 5f
-    subs r3, r3, #1
-    bne 4b
-5:
-    subs r0, r0, #1
-    bne 1b
-6:
-    ldmfd sp!, {r1-r3, pc}
+    ldmfd sp!, {r1-r3, r12, pc}
 
 // ---------------------------------------------------------------- 1: darken
 layerDim:
