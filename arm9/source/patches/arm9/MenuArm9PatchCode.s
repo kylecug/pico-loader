@@ -509,7 +509,8 @@ guideLoop:
     movne r6, #10
     cmp r6, #0
     beq guideLoop
-    mov r0, #0x101
+    mov r0, #0x100
+    add r0, r0, #1 // 0x101: a move
     mov r1, r6
     bl mboxRequest
     cmp r0, #1
@@ -525,14 +526,15 @@ guideLeave:
     ldr r7, regKeys
     ldrh r0, [r7]
     mvn r0, r0
-    tst r0, #0x3FF
+    movs r0, r0, lsl #22 // the ten keys
     beq 2f
     subs r9, r9, #1
     bne 1b
 2:
     mov r11, #(0x6600 / 4)
     bl menuRestore
-    mov r0, #0x103
+    mov r0, #0x100
+    add r0, r0, #3 // 0x103: the end
     mov r1, #0
     bl mboxRequest
     b menuDone
@@ -592,7 +594,8 @@ guideScreen:
 // Asks for the page, and puts it in the tiles of the background.
 guideShow:
     stmfd sp!, {r0-r3, lr}
-    mov r0, #0x102
+    mov r0, #0x100
+    add r0, r0, #2 // 0x102: the page
     mov r1, #0
     bl mboxRequest
     cmp r0, #1

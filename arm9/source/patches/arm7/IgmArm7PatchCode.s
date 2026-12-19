@@ -463,13 +463,13 @@ igmGuide:
     cmp r7, #0
     moveq r0, #0xEE
     beq guideOut
-    cmp r0, #0x100
+    subs r12, r0, #0x100
     beq guideOpen
-    cmp r0, #0x101
+    cmp r12, #1
     beq guideMove
-    cmp r0, #0x102
+    cmp r12, #2
     beq guidePage
-    cmp r0, #0x103
+    cmp r12, #3
     beq guideClose
     mov r0, #0xEE
     b guideOut
