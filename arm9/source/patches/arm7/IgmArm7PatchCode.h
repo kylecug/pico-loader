@@ -8,6 +8,7 @@ extern "C" void patch_igm_arm7_entry(void);
 
 /// @brief The block of main memory of the in-game menu of the arm9 (0: there is none).
 extern u32 patch_igm_arm7_menu_block;
+extern u32 patch_igm_arm7_menu_diag;
 
 /// @brief Where the arm9's wait piece keeps the address of that menu, to check it.
 extern u32 patch_igm_arm7_menu_literal;

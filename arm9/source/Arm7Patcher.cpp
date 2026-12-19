@@ -43,6 +43,10 @@ static u32 correctAddress(u32 address, bool runInDSiMode)
 
 static u32 sPatchSpaceSize = 0x840;
 u32 gMenuBlockAddress = 0;
+// why there is no block (1 the exit combo of the arm9 is not in, 2 the menu stub is not in, 3 the menu code is too
+// big, 4 the block does not fit below the shared memory) in the low byte, the start of the arena of the arm7
+// folded into the 4 MiB and counted in 4 KiB in the rest: the arm7 tells it by tones when there is no block
+u32 gMenuBlockDiag = 0;
 
 u32 Arm7Patcher::GetMenuBlock()
 {
@@ -156,6 +160,8 @@ void* Arm7Patcher::ApplyPatches(const LoaderPlatform* loaderPlatform, u32 cheats
         // cheats do, so it does not have to fit the gaps the arm9 patches live in. It only matters
         // with the exit combo, which opens it.
         gMenuBlockAddress = 0;
+        gMenuBlockDiag = (((mainMemoryArenaLo + 31) & 0x3FFFFFu) >> 12 << 8) |
+            (!exitComboArm9Installed ? 1 : !gMenuStubPresent ? 2 : SECTION_SIZE(patch_menu_arm9) > MENU_CODE_MAX ? 3 : 4);
         if (exitComboArm9Installed && gMenuStubPresent && SECTION_SIZE(patch_menu_arm9) <= MENU_CODE_MAX)
         {
             const u32 menuBlockStart = (mainMemoryArenaLo + 31) & ~31u;
@@ -166,6 +172,7 @@ void* Arm7Patcher::ApplyPatches(const LoaderPlatform* loaderPlatform, u32 cheats
             if (runInDSiMode || blockEnd <= 0x3FF000u)
             {
                 gMenuBlockAddress = correctAddress(menuBlockStart, runInDSiMode);
+                gMenuBlockDiag = 0;
                 mainMemoryArenaLo = menuBlockStart + MENU_BLOCK_SIZE;
             }
             else

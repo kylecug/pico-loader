@@ -183,6 +183,53 @@ igmInfo:
     bl igmXfer
     ldmfd sp!, {pc}
 
+// A number, by tones: 1 to 9 short tones, 0 one very long tone, a pause before it. Uses r0, r1.
+igmDigit:
+    stmfd sp!, {r4, lr}
+    mov r4, r0
+    ldr r0, igmGapLen
+    mov r0, r0, lsl #2
+    bl igmGap
+    cmp r4, #0
+    beq 1f
+    mov r0, r4
+    ldr r1, igmShort
+    bl igmBeepN
+    ldmfd sp!, {r4, pc}
+1:
+    mov r0, #1
+    ldr r1, igmVeryLong
+    bl igmBeepN
+    ldmfd sp!, {r4, pc}
+
+// Why there is no block for the menu, and where the arena of the arm7 starts (patch_igm_arm7_menu_diag): the
+// reason as one digit, then the start in 4 KiB units (folded into the 4 MiB) as three decimal digits.
+igmReportDiag:
+    stmfd sp!, {r4-r6, lr}
+    ldr r4, patch_igm_arm7_menu_diag
+    and r0, r4, #0xFF
+    bl igmDigit
+    mov r5, r4, lsr #8
+    mov r6, #0
+1:
+    cmp r5, #100
+    subge r5, r5, #100
+    addge r6, r6, #1
+    bge 1b
+    mov r0, r6
+    bl igmDigit
+    mov r6, #0
+2:
+    cmp r5, #10
+    subge r5, r5, #10
+    addge r6, r6, #1
+    bge 2b
+    mov r0, r6
+    bl igmDigit
+    mov r0, r5
+    bl igmDigit
+    ldmfd sp!, {r4-r6, pc}
+
 // r0 = the layer asked for (1 darken, 2 one colour, 3 the menu), the arm9 does it. For the menu
 // this side answers its requests: run the rehearsal up to a step, give back the result.
 igmMenuLayer:
@@ -192,9 +239,10 @@ igmMenuLayer:
     ldr r6, patch_igm_arm7_menu_block // the block of the menu of the arm9, 0 = there is none
     cmp r6, #0
     bne 12f
-    mov r0, #3 // there is no block of main memory for the menu: three very long tones
+    mov r0, #3 // there is no block of main memory for the menu: three very long tones, then why and where
     ldr r1, igmVeryLong
     bl igmBeepN
+    bl igmReportDiag
     b 9f
 12:
     add r6, r6, #MENU_MBOX
@@ -527,6 +575,9 @@ igmMenuFirst:    .word 0xE92D5FFF // stmfd sp!, {r0-r12, lr}: the first instruct
 .global patch_igm_arm7_menu_block
 patch_igm_arm7_menu_block:
     .word 0 // the block of main memory of the menu of the arm9, set when the patch is placed
+.global patch_igm_arm7_menu_diag
+patch_igm_arm7_menu_diag:
+    .word 0 // why there is no block of main memory, and where the arena starts (see gMenuBlockDiag)
 .global patch_igm_arm7_menu_literal
 patch_igm_arm7_menu_literal:
     .word 0 // where the wait piece of the arm9 keeps the address of that menu

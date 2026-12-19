@@ -36,3 +36,4 @@ public:
 
 /// @brief The same, for the patches that need it while ApplyPatches is still going.
 extern u32 gMenuBlockAddress;
+extern u32 gMenuBlockDiag;
