@@ -213,71 +213,6 @@ igmLog:
 9:
     ldmfd sp!, {r4-r8, pc}
 
-// A number, by tones: 1 to 9 short tones, 0 one very long tone, a pause before it. Uses r0, r1.
-igmDigit:
-    stmfd sp!, {r4, lr}
-    mov r4, r0
-    ldr r0, igmGapLen
-    mov r0, r0, lsl #2
-    bl igmGap
-    cmp r4, #0
-    beq 1f
-    mov r0, r4
-    ldr r1, igmShort
-    bl igmBeepN
-    ldmfd sp!, {r4, pc}
-1:
-    mov r0, #1
-    ldr r1, igmVeryLong
-    bl igmBeepN
-    ldmfd sp!, {r4, pc}
-
-// Why there is no block for the menu, and where the arena of the arm7 starts (patch_igm_arm7_menu_diag): the
-// reason as one digit, then the start in 4 KiB units (folded into the 4 MiB) as three decimal digits.
-igmReportDiag:
-    stmfd sp!, {r4, lr}
-    ldr r4, patch_igm_arm7_menu_diag
-    and r0, r4, #0xFF
-    bl igmDigit
-    mov r0, r4, lsr #8
-    bl igmNumber3
-    ldmfd sp!, {r4, pc}
-
-// What the reader of text files last asked for (the low byte of the request) and what it was answered, when the
-// arm9 stopped answering: for the mailbox in r6.
-igmReportLast:
-    stmfd sp!, {r4, lr}
-    ldr r0, [r6, #24]
-    and r0, r0, #0xFF
-    bl igmDigit
-    ldr r0, [r6, #28]
-    bl igmNumber3
-    ldmfd sp!, {r4, pc}
-
-// r0 (0..999) as three digits.
-igmNumber3:
-    stmfd sp!, {r4-r6, lr}
-    mov r5, r0
-    mov r6, #0
-1:
-    cmp r5, #100
-    subge r5, r5, #100
-    addge r6, r6, #1
-    bge 1b
-    mov r0, r6
-    bl igmDigit
-    mov r6, #0
-2:
-    cmp r5, #10
-    subge r5, r5, #10
-    addge r6, r6, #1
-    bge 2b
-    mov r0, r6
-    bl igmDigit
-    mov r0, r5
-    bl igmDigit
-    ldmfd sp!, {r4-r6, pc}
-
 // r0 = the layer asked for (1 darken, 2 one colour, 3 the menu), the arm9 does it. For the menu
 // this side answers its requests: run the rehearsal up to a step, give back the result.
 igmMenuLayer:
@@ -290,7 +225,6 @@ igmMenuLayer:
     mov r0, #3 // there is no block of main memory for the menu: three very long tones, then why and where
     ldr r1, igmVeryLong
     bl igmBeepN
-    bl igmReportDiag
     b 9f
 12:
     add r6, r6, #MENU_MBOX
@@ -347,7 +281,6 @@ igmMenuLayer:
     movhi r0, #9
     ldr r1, igmShort
     bl igmBeepN
-    bl igmReportLast
     b 9f
 7:
     // No mark: the menu code was never run, or it crashed before its first mark. Tell which of
