@@ -12,7 +12,9 @@
 //   1 probe the firmware   2 clear and store the blocks   3 commit and wait for the check
 //   4 the crc of the whole against the firmware's   5 fetch every block back and compare
 // The rehearsal stops after the stage the player picks with a key held together with the combo
-// (up 1, right 2, down 3, left 4, nothing or A 5), to tell where it goes wrong.
+// (up 1, right 2, down 3, left 4, nothing 5), to tell where it goes wrong. A held as well: the
+// rehearsal only, the game goes on afterwards instead of opening the menu (so that it can be told
+// from a game where the rehearsal is not in the patch heap: there the menu opens all the same).
 // Every wait has a time limit. What is heard, all in one pitch (800 Hz, a small speaker is loudest
 // there, and the pitch is not what tells the cases apart): one very long tone = it passed;
 // N short tones = stage N failed (an answer was wrong); N long tones = stage N failed (the card
@@ -212,6 +214,11 @@ igmTest:
     moveq r1, #4 // left
     adrl r2, igmLimit
     str r1, [r2]
+    mov r1, #0
+    tst r0, #0x01
+    moveq r1, #1 // A: the rehearsal only
+    adrl r2, igmNoMenu
+    str r1, [r2]
 
     // 1: the card id poll answers "IG" in its upper half when the firmware has the commands
     mov r8, #1
@@ -331,7 +338,8 @@ igmSucceed:
     ldr r0, igmVeryLong
     ldr r1, igmToneMid
     bl igmTone
-    mov r0, #1
+    ldr r0, igmNoMenu
+    eor r0, r0, #1 // 1 = open the menu, 0 = the game goes on (A held)
     ldmfd sp!, {pc}
 
 // r8 = the stage that failed, r9 bit 31 = the card did not answer in time. N short tones.
@@ -401,6 +409,7 @@ igmTickLen:      .word 200000     // about 0.03 s
 igmTickGap:      .word 400000     // about 0.05 s
 igmWord:         .word 0
 igmLimit:        .word 5
+igmNoMenu:       .word 0
 
 .pool
 .end

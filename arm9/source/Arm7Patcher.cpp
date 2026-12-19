@@ -99,7 +99,7 @@ void* Arm7Patcher::ApplyPatches(const LoaderPlatform* loaderPlatform, u32 cheats
         // ran the same games as the smaller one.) The exit combo and the rehearsal give up when
         // they do not fit.
         const u32 arm7PatchSpaceSizeBase = 0x840;
-        const u32 arm7PatchSpaceSizeMenu = 0xBC0;
+        const u32 arm7PatchSpaceSizeMenu = 0xF00;
         void* privateWramHeapStart = arm7ArenaPatch->GetArm7PrivateWramArenaLo();
         u32 mainMemoryArenaLo = (u32)arm7ArenaPatch->GetMainMemoryArenaLo();
         u32 arm7PatchSpaceSize = arm7PatchSpaceSizeBase;
