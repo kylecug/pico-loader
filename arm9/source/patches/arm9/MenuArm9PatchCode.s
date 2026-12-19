@@ -207,6 +207,18 @@ gotResult:
     mov r9, r1
     b redraw
 menuClose:
+    // wait until A and B are let go (3 seconds at most), or the game sees the closing press as its own
+    mov r9, #180
+1:
+    mov r0, #1
+    bl waitFrames
+    ldrh r0, [r7]
+    mvn r0, r0
+    tst r0, #3
+    beq 2f
+    subs r9, r9, #1
+    bne 1b
+2:
     bl menuRestore
     b menuDone
 
