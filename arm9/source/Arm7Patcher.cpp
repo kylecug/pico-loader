@@ -159,9 +159,11 @@ void* Arm7Patcher::ApplyPatches(const LoaderPlatform* loaderPlatform, u32 cheats
         if (exitComboArm9Installed && gMenuStubPresent && SECTION_SIZE(patch_menu_arm9) <= MENU_CODE_MAX)
         {
             const u32 menuBlockStart = (mainMemoryArenaLo + 31) & ~31u;
-            // the block has to stay inside main memory below the shared memory, with room to spare
-            const u32 mainMemoryLimit = runInDSiMode ? 0x02FFF000u : 0x023FF000u;
-            if (menuBlockStart + MENU_BLOCK_SIZE <= mainMemoryLimit)
+            // The block has to stay below the shared memory at the top of main memory. The arena of the arm7 is
+            // often given by a mirror of main memory (0x027xxxxx is 0x023xxxxx), so the address is folded into
+            // the 4 MiB first. (In DSi mode main memory is 16 MiB: no check.)
+            const u32 blockEnd = (menuBlockStart & 0x3FFFFFu) + MENU_BLOCK_SIZE;
+            if (runInDSiMode || blockEnd <= 0x3FF000u)
             {
                 gMenuBlockAddress = correctAddress(menuBlockStart, runInDSiMode);
                 mainMemoryArenaLo = menuBlockStart + MENU_BLOCK_SIZE;
