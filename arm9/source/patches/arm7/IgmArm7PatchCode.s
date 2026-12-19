@@ -403,6 +403,12 @@ igmMenuLayer:
     ldr r0, [r6, #12]
     cmp r0, #0
     beq 7f
+    cmp r0, #0x0F
+    moveq r0, #5 // the wait piece got to the jump, the menu code ran nothing
+    beq 8f
+    cmp r0, #0x10
+    moveq r0, #6 // the first instruction of the menu code ran, no further
+    beq 8f
     cmp r0, #9
     movhi r0, #9
     ldr r1, igmShort

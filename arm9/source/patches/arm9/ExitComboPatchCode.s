@@ -129,6 +129,11 @@ patch_exitcombo_wait_entry:
     // registers as they are, and gives control back when the player is done.
     stmfd sp!, {lr}
     ldr r12, patch_exitcombo_wait_menu_address
+    add r12, r12, #0x3500 // the mailbox in the block of the menu, word 3: a mark for the arm7, "about to jump"
+    mov lr, #0x0F
+    str lr, [r12, #12]
+    mcr p15, 0, r12, c7, c10, 1
+    sub r12, r12, #0x3500
     mov lr, pc
     bx r12
     ldmfd sp!, {lr}

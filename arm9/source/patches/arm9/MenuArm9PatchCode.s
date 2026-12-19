@@ -42,6 +42,17 @@
 .type patch_menu_arm9_entry, %function
 patch_menu_arm9_entry:
 menuEntry:
+    // the very first thing, before the registers are kept: mark 0x10 for the arm7 (r0 and r12 are
+    // put back at once)
+    stmfd sp!, {r0, r12}
+    adr r12, menuEntry
+    add r12, r12, #MENU_MBOX
+    mov r0, #0x10
+    str r0, [r12, #12]
+    mcr p15, 0, r12, c7, c10, 1
+    mov r0, #0
+    mcr p15, 0, r0, c7, c10, 4
+    ldmfd sp!, {r0, r12}
     stmfd sp!, {r0-r12, lr}
     adr r4, menuEntry // r4 = the block
     mov r5, r1 // r5 = the exit request block (the arm7 reads comboMagic there)
