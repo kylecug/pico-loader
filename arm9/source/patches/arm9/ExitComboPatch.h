@@ -2,6 +2,10 @@
 #include "../Patch.h"
 #include "OSResetSystemPatch.h"
 
+/// @brief Where the wait piece keeps the address of the menu (its copy in the patch heap), for the
+///        arm7 to check; 0 until the exit combo is placed.
+extern u32 gMenuLiteralAddress;
+
 /// @brief Arm9 patch that hooks the SDK IRQ dispatcher to react to the in-game
 ///        exit combo the arm7 patch detects, and reboot into the launcher through
 ///        the OS_ResetSystem reboot code, which it emits itself when the game has

@@ -409,9 +409,26 @@ igmMenuLayer:
     bl igmBeepN
     b 9f
 7:
-    ldr r0, igmVeryLong
-    ldr r1, igmToneMid
-    bl igmTone
+    // No mark: the menu code was never run, or it crashed before its first mark. Tell which of
+    // these it is (long tones): 1 = all looks right, 2 = the wait piece has no address of the menu,
+    // 3 = it has another one than the block, 4 = the block does not start with the menu code.
+    sub r3, r6, #MENU_MBOX // the block
+    ldr r1, patch_igm_arm7_menu_literal
+    ldr r2, [r1]
+    mov r0, #1
+    cmp r2, #0
+    moveq r0, #2
+    beq 8f
+    cmp r2, r3
+    movne r0, #3
+    bne 8f
+    ldr r1, [r3]
+    ldr r2, igmMenuFirst
+    cmp r1, r2
+    movne r0, #4
+8:
+    ldr r1, igmVeryLong
+    bl igmBeepN
     b 9f
 5:
     mov r0, r2
@@ -518,9 +535,13 @@ igmWaitShort:    .word 3500       // polls of the mailbox, about 8 s (a darkened
 igmWaitLong:     .word 250000     // and about 10 minutes (the menu)
 igmPollDelay:    .word 20000
 igmPattern:      .word 0xA5A5A5A5
+igmMenuFirst:    .word 0xE92D5FFF // stmfd sp!, {r0-r12, lr}: the first instruction of the menu
 .global patch_igm_arm7_menu_block
 patch_igm_arm7_menu_block:
     .word 0 // the block of main memory of the menu of the arm9, set when the patch is placed
+.global patch_igm_arm7_menu_literal
+patch_igm_arm7_menu_literal:
+    .word 0 // where the wait piece of the arm9 keeps the address of that menu
 igmBlock:        .word 0
 igmWord:         .word 0
 igmLimit:        .word 5

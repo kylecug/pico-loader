@@ -5,6 +5,7 @@
 #include "ExitComboArm7PatchCode.h"
 #include "IgmArm7PatchCode.h"
 #include "Arm7Patcher.h"
+#include "patches/arm9/ExitComboPatch.h"
 #include "ReadSavePatchCode.h"
 #include "WriteSavePatchCode.h"
 #include "VerifySavePatchCode.h"
@@ -168,6 +169,7 @@ void ExitComboArm7Patch::ApplyPatch(PatchContext& patchContext)
             patchContext.GetPatchHeap());
         patch_exitcombo_arm7_igm_address = (u32)igmPatchCode->GetEntryFunction();
         patch_igm_arm7_menu_block = gMenuBlockAddress;
+        patch_igm_arm7_menu_literal = gMenuLiteralAddress;
     }
     LOG_DEBUG("Arm7 menu rehearsal %s\n", withRehearsal ? "in" : "left out");
 
