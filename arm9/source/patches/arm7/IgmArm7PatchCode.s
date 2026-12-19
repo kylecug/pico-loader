@@ -468,6 +468,20 @@ igmTest:
     beq 1f
     mov r0, r3
     bl igmMenuLayer
+    // The menu is closed with B, while the combo may still be held: the combo with B would open it again.
+    // Wait until L or R is let go (with a limit), then the game goes on.
+    ldr r4, igmWaitShort
+3:
+    ldr r0, igmRegKeys
+    ldr r0, [r0]
+    and r0, r0, #0x300
+    cmp r0, #0
+    bne 4f
+    ldr r0, igmPollDelay
+    bl igmGap
+    subs r4, r4, #1
+    bne 3b
+4:
     mov r0, #0
     ldmfd sp!, {r4, r5, pc}
 1:
