@@ -662,7 +662,13 @@ void NdsLoader::ApplyArm7Patches()
         // the guide: the .txt next to the rom with the same name. The place in the block is the path of the
         // menu of the arm9 (MENU_PATH, MenuArm9PatchCode.s)
         char* guidePath = (char*)(menuBlock + 0x3520);
-        strncpy(guidePath, _romPath, 255);
+        // (the path of the rom is libfat's, "fat:/dir/name.nds": the DSpico's FatFs wants it without the "fat:")
+        const char* romPath = _romPath;
+        if (strncmp(romPath, "fat:", 4) == 0)
+        {
+            romPath += 4;
+        }
+        strncpy(guidePath, romPath, 255);
         guidePath[255] = 0;
         char* dot = strrchr(guidePath, '.');
         char* slash = strrchr(guidePath, '/');
