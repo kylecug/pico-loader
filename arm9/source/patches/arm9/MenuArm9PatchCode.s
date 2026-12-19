@@ -163,13 +163,15 @@ layerGuide:
     bne guideFail
     mark 4
     bl guideSet
+    mark 5 // the display is set
     mov r0, #0x100
     mov r1, #0
     bl mboxRequest
     cmp r0, #1
     bne guideLeave // no file, or the DSpico did not answer
-    mark 5
+    mark 6 // the file is open
     bl guideShow
+    mark 7 // the first page is shown
     ldr r7, regKeys
     ldrh r8, [r7]
     mvn r8, r8

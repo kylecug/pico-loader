@@ -205,11 +205,29 @@ igmDigit:
 // Why there is no block for the menu, and where the arena of the arm7 starts (patch_igm_arm7_menu_diag): the
 // reason as one digit, then the start in 4 KiB units (folded into the 4 MiB) as three decimal digits.
 igmReportDiag:
-    stmfd sp!, {r4-r6, lr}
+    stmfd sp!, {r4, lr}
     ldr r4, patch_igm_arm7_menu_diag
     and r0, r4, #0xFF
     bl igmDigit
-    mov r5, r4, lsr #8
+    mov r0, r4, lsr #8
+    bl igmNumber3
+    ldmfd sp!, {r4, pc}
+
+// What the reader of text files last asked for (the low byte of the request) and what it was answered, when the
+// arm9 stopped answering: for the mailbox in r6.
+igmReportLast:
+    stmfd sp!, {r4, lr}
+    ldr r0, [r6, #24]
+    and r0, r0, #0xFF
+    bl igmDigit
+    ldr r0, [r6, #28]
+    bl igmNumber3
+    ldmfd sp!, {r4, pc}
+
+// r0 (0..999) as three digits.
+igmNumber3:
+    stmfd sp!, {r4-r6, lr}
+    mov r5, r0
     mov r6, #0
 1:
     cmp r5, #100
@@ -251,11 +269,16 @@ igmMenuLayer:
     str r2, [r6, #4]
     str r2, [r6, #8]
     str r2, [r6, #12]
+    str r2, [r6, #24]
+    str r2, [r6, #28]
     ldr r2, igmMagicReq
     str r2, [r5, #0xC] // comboMagic: the arm9 sees it in its wait loop and runs the menu
     cmp r4, #3
     ldrlt r4, igmWaitShort
     ldrge r4, igmWaitLong
+    ldr r0, [r6]
+    cmp r0, #4
+    ldreq r4, igmWaitGuide
 1:
     ldr r2, [r5, #0xC]
     ldr r3, igmMagicDone
@@ -283,6 +306,7 @@ igmMenuLayer:
     movhi r0, #9
     ldr r1, igmShort
     bl igmBeepN
+    bl igmReportLast
     b 9f
 7:
     // No mark: the menu code was never run, or it crashed before its first mark. Tell which of
@@ -304,6 +328,7 @@ igmMenuLayer:
     bl igmBeepN
     b 9f
 5:
+    str r2, [r6, #24] // the last request, for the report when the arm9 stops answering
     mov r0, r2
     cmp r2, #0x100
     blo 10f
@@ -313,9 +338,13 @@ igmMenuLayer:
 10:
     mov r0, #0xEE // (the steps of the old rehearsal are gone)
 11:
+    str r0, [r6, #28] // (before the result: the arm9 looks at the result)
     mov r2, #0
     str r2, [r6, #4]
     str r0, [r6, #8] // the result
+    ldr r0, [r6]
+    cmp r0, #4
+    ldreq r4, igmWaitGuide // the reader: this long without a request and the arm7 gives up
     b 1b
 9:
     ldmfd sp!, {r4-r6, pc}
@@ -566,6 +595,7 @@ igmMagicReq:     .word 0x4B524152 // EXIT_REQUEST_PARK_MAGIC + 2: the arm9 runs 
 igmMagicDone:    .word 0x4B524153 // + 3: it is done
 igmWaitShort:    .word 35000      // polls of the mailbox, about 8 s (a darkened screen, a colour)
 igmWaitLong:     .word 2500000    // and about 10 minutes (the menu)
+igmWaitGuide:    .word 130000     // for now (a test build) about 30 s without a request
 igmPollDelay:    .word 2000
 igmCrcPoly:      .word 0xEDB88320
 igmGuideMagic:   .word 0x534D4749 // 'IGMS'
