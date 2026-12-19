@@ -26,14 +26,16 @@
 .equ MENU_STACK,  0x4000
 
 // A progress mark in the mailbox (word 3): the arm7 reads it when it gives up waiting and tells by
-// tones how far this code got. Uses r12.
+// tones how far this code got. Keeps every register.
 .macro mark n
-    mov r12, #\n
-    str r12, [r4, #(MENU_MBOX + 12)]
+    stmfd sp!, {r0, r12}
     add r12, r4, #MENU_MBOX
+    mov r0, #\n
+    str r0, [r12, #12]
     mcr p15, 0, r12, c7, c10, 1
-    mov r12, #0
-    mcr p15, 0, r12, c7, c10, 4
+    mov r0, #0
+    mcr p15, 0, r0, c7, c10, 4
+    ldmfd sp!, {r0, r12}
 .endm
 
 .global patch_menu_arm9_entry
