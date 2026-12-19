@@ -485,7 +485,8 @@ guideOpen:
     bne 1b
     ldr r1, igmGuideMagic
     str r1, [r10]
-    add r1, r7, #MENU_PATH
+    add r1, r7, #MENU_MBOX
+    add r1, r1, #0x20 // MENU_PATH is 0x20 behind the mailbox (an arm immediate holds no 0xE720)
     add r2, r10, #8
     mov r3, #250
 2:
