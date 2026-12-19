@@ -106,64 +106,12 @@ igmXferTimeout:
     orr r9, r9, #0x80000000
     ldmfd sp!, {r6-r8, pc}
 
-// crc-32 (zlib's) over r2 bytes at r1, r0 = the crc so far (start with all ones, the result is the one's
-// complement of what the firmware reports). Uses r3, r12.
-igmCrc:
-    ldr r3, igmCrcPoly
-1:
-    ldrb r12, [r1], #1
-    eor r0, r0, r12
-    mov r12, #8
-2:
-    movs r0, r0, lsr #1
-    eorcs r0, r0, r3
-    subs r12, r12, #1
-    bne 2b
-    subs r2, r2, #1
-    bne 1b
-    bx lr
-
-// A tone on the psg channel 8 (the sound is muted while the menu runs).
-// r0 = length (loop count), r1 = timer value (the pitch). Uses r2, r3.
-igmTone:
-    ldr r3, igmRegSound
-    ldr r2, igmSoundOn
-    strh r2, [r3]
-    ldr r3, igmRegCh8
-    strh r1, [r3, #8]
-    ldr r2, igmCh8Start
-    str r2, [r3]
-1:
-    subs r0, r0, #1
-    bne 1b
-    mov r2, #0
-    str r2, [r3]
-    ldr r3, igmRegSound
-    mov r2, #0x8000 // muted again, the unit stays on (the pause restores what the game had)
-    strh r2, [r3]
-    bx lr
-
 // r0 = a loop count to wait.
 igmGap:
 1:
     subs r0, r0, #1
     bne 1b
     bx lr
-
-// r0 = number of tones, r1 = the length of each (loop count).
-igmBeepN:
-    stmfd sp!, {r4, r5, lr}
-    mov r4, r0
-    mov r5, r1
-1:
-    mov r0, r5
-    ldr r1, igmToneMid
-    bl igmTone
-    ldr r0, igmGapLen
-    bl igmGap
-    subs r4, r4, #1
-    bne 1b
-    ldmfd sp!, {r4, r5, pc}
 
 // A command without data: r0, r1 = the command words.
 igmRequest:
@@ -221,12 +169,8 @@ igmMenuLayer:
     ldr r5, igmBlock // the exit request block
     ldr r6, patch_igm_arm7_menu_block // the block of the menu of the arm9, 0 = there is none
     cmp r6, #0
-    bne 12f
-    mov r0, #3 // there is no block of main memory for the menu: three very long tones, then why and where
-    ldr r1, igmVeryLong
-    bl igmBeepN
-    b 9f
-12:
+    beq 9f // there is no block of main memory for the menu
+
     add r6, r6, #MENU_MBOX
     mov r2, #0
     str r4, [r6]
@@ -268,38 +212,6 @@ igmMenuLayer:
     ldr r2, [r6, #24]
     ldr r3, [r6, #28]
     bl igmLog
-    ldr r0, [r6, #12]
-    cmp r0, #0
-    beq 7f
-    cmp r0, #0x0F
-    moveq r0, #5 // the wait piece got to the jump, the menu code ran nothing
-    beq 8f
-    cmp r0, #0x10
-    moveq r0, #6 // the first instruction of the menu code ran, no further
-    beq 8f
-    cmp r0, #9
-    movhi r0, #9
-    ldr r1, igmShort
-    bl igmBeepN
-    b 9f
-7:
-    // No mark: the menu code was never run, or it crashed before its first mark. Tell which of
-    // these it is (long tones): 1 = all looks right, 2 = the wait piece has no address of the menu stub,
-    // 4 = the block does not start with the menu code.
-    sub r3, r6, #MENU_MBOX // the block
-    ldr r1, patch_igm_arm7_menu_literal
-    ldr r2, [r1]
-    mov r0, #1
-    cmp r2, #0
-    moveq r0, #2
-    beq 8f
-    ldr r1, [r3]
-    ldr r2, igmMenuFirst
-    cmp r1, r2
-    movne r0, #4
-8:
-    ldr r1, igmVeryLong
-    bl igmBeepN
     b 9f
 5:
     str r2, [r6, #24] // the last request, for the report when the arm9 stops answering
@@ -451,11 +363,7 @@ guideKeep:
     tst r9, #0x80000000
     bne guideTimeout
 1:
-    mvn r0, #0
-    add r1, r7, #MENU_BUF
-    mov r2, #512
-    bl igmCrc
-    mvn r1, r0 // the crc to send
+    mov r1, #0 // the crc to send: the store is never committed, the DSpico does not check it
     orr r0, r10, #0xC0000000 // store, region 0, block r10
     ldr r2, igmSetWrite512
     add r3, r7, #MENU_BUF
@@ -590,27 +498,16 @@ igmSetRequest:   .word 0xA0406000
 igmSetRead512:   .word 0xA1444000
 igmSetWrite512:  .word 0xE1486000
 igmTimeout:      .word 1500000    // loops of a wait, about a quarter of a second
-igmRegSound:     .word 0x04000500
-igmSoundOn:      .word 0x807F     // master on, full volume
-igmRegCh8:       .word 0x04000480 // psg channel 8
-igmCh8Start:     .word 0xE440007F // start, psg, duty, centre, full volume
-igmToneMid:      .word 0xF5C6     // 800 Hz
-igmShort:        .word 800000     // about 0.1 s
-igmLong:         .word 2800000    // about 0.35 s
-igmVeryLong:     .word 4800000    // about 0.6 s
-igmGapLen:       .word 1200000    // about 0.15 s
 igmMagicReq:     .word 0x4B524152 // EXIT_REQUEST_PARK_MAGIC + 2: the arm9 runs its menu
 igmMagicDone:    .word 0x4B524153 // + 3: it is done
 igmWaitShort:    .word 35000      // polls of the mailbox, about 8 s (a darkened screen, a colour)
 igmWaitLong:     .word 2500000    // and about 10 minutes (the menu)
 igmWaitGuide:    .word 130000     // for now (a test build) about 30 s without a request
 igmPollDelay:    .word 2000
-igmCrcPoly:      .word 0xEDB88320
 igmGuideMagic:   .word 0x534D4749 // 'IGMS'
 igmLogMagic:     .word 0x4C4D4749 // 'IGML'
 igmGuidePolls:   .word 60000
 igmGuideGap:     .word 3000
-igmMenuFirst:    .word 0xE92D5FFF // stmfd sp!, {r0-r12, lr}: the first instruction of the menu
 .global patch_igm_arm7_menu_block
 patch_igm_arm7_menu_block:
     .word 0 // the block of main memory of the menu of the arm9, set when the patch is placed
