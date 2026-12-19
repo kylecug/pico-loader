@@ -661,7 +661,7 @@ void NdsLoader::ApplyArm7Patches()
     {
         // the guide: the .txt next to the rom with the same name. The place in the block is the path of the
         // menu of the arm9 (MENU_PATH, MenuArm9PatchCode.s)
-        char* guidePath = (char*)(menuBlock + 0xE720);
+        char* guidePath = (char*)(menuBlock + 0x3520);
         strncpy(guidePath, _romPath, 255);
         guidePath[255] = 0;
         char* dot = strrchr(guidePath, '.');

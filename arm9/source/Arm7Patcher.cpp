@@ -160,7 +160,7 @@ void* Arm7Patcher::ApplyPatches(const LoaderPlatform* loaderPlatform, u32 cheats
         {
             const u32 menuBlockStart = (mainMemoryArenaLo + 31) & ~31u;
             // the block has to stay inside main memory below the shared memory, with room to spare
-            const u32 mainMemoryLimit = runInDSiMode ? 0x02FF0000u : 0x023F0000u;
+            const u32 mainMemoryLimit = runInDSiMode ? 0x02FFF000u : 0x023FF000u;
             if (menuBlockStart + MENU_BLOCK_SIZE <= mainMemoryLimit)
             {
                 gMenuBlockAddress = correctAddress(menuBlockStart, runInDSiMode);

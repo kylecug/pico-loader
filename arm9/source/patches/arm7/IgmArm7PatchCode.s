@@ -22,9 +22,9 @@
 
 .equ IGM_TEST_BASE,   0x02080000 // what is backed up: main memory
 .equ IGM_TEST_BLOCKS, 96         // blocks of 512 bytes, 48 KiB
-.equ MENU_PAGE,       0x2000     // in the block of the arm9 menu: the page of the reader (24 KiB)
-.equ MENU_MBOX,       0xE700     // the mailbox in the block: command, request, result, mark, argument, value
-.equ MENU_PATH,       0xE720     // the path of the guide (written by the loader of the arm7)
+.equ MENU_BUF,        0x3000     // in the block of the arm9 menu: the buffer of 512 bytes
+.equ MENU_MBOX,       0x3500     // the mailbox in the block: command, request, result, mark, argument, value
+.equ MENU_PATH,       0x3520     // the path of the guide (written by the loader of the arm7)
 
 .macro bswap rd, rs, tmp
     eor \tmp, \rs, \rs, ror #16
@@ -105,6 +105,23 @@ igmXferTimeout:
     orr r9, r9, #0x80000000
     ldmfd sp!, {r6-r8, pc}
 
+// crc-32 (zlib's) over r2 bytes at r1, r0 = the crc so far (start with all ones, the result is the one's
+// complement of what the firmware reports). Uses r3, r12.
+igmCrc:
+    ldr r3, igmCrcPoly
+1:
+    ldrb r12, [r1], #1
+    eor r0, r0, r12
+    mov r12, #8
+2:
+    movs r0, r0, lsr #1
+    eorcs r0, r0, r3
+    subs r12, r12, #1
+    bne 2b
+    subs r2, r2, #1
+    bne 1b
+    bx lr
+
 // A tone on the psg channel 8 (the sound is muted while the menu runs).
 // r0 = length (loop count), r1 = timer value (the pitch). Uses r2, r3.
 igmTone:
@@ -174,7 +191,12 @@ igmMenuLayer:
     ldr r5, igmBlock // the exit request block
     ldr r6, patch_igm_arm7_menu_block // the block of the menu of the arm9, 0 = there is none
     cmp r6, #0
-    beq 9f
+    bne 12f
+    mov r0, #3 // there is no block of main memory for the menu: three very long tones
+    ldr r1, igmVeryLong
+    bl igmBeepN
+    b 9f
+12:
     add r6, r6, #MENU_MBOX
     mov r2, #0
     str r4, [r6]
@@ -269,11 +291,15 @@ igmGuide:
     beq guidePage
     cmp r12, #3
     beq guideClose
+    cmp r12, #4
+    beq guideKeep
+    cmp r12, #5
+    beq guideGive
     mov r0, #0xEE
     b guideOut
 
 guideOpen:
-    add r10, r7, #MENU_PAGE // the page buffer is the room to build the 512 bytes in
+    add r10, r7, #MENU_BUF // the buffer is the room to build the 512 bytes in
     mov r0, r10
     mov r1, #0
     mov r2, #128
@@ -284,7 +310,7 @@ guideOpen:
     ldr r1, igmGuideMagic
     str r1, [r10]
     add r1, r7, #MENU_MBOX
-    add r1, r1, #0x20 // MENU_PATH is 0x20 behind the mailbox (an arm immediate holds no 0xE720)
+    add r1, r1, #0x20 // MENU_PATH is 0x20 behind the mailbox (an arm immediate holds no 0x3520)
     add r2, r10, #8
     mov r3, #250
 2:
@@ -316,30 +342,80 @@ guideMove:
     bne guideTimeout
     b guideWait
 
+// block r1 of the page into the buffer
 guidePage:
-    add r10, r7, #MENU_PAGE
-    mov r11, #0
-1:
-    orr r0, r11, #0xC6000000
+    orr r0, r1, #0xC6000000
     mov r1, #0
     ldr r2, igmSetRead512
-    mov r3, r10
+    add r3, r7, #MENU_BUF
     mov r4, #128
     mov r5, #0
     bl igmXfer
     tst r9, #0x80000000
     bne guideTimeout
-    add r10, r10, #512
-    add r11, r11, #1
-    cmp r11, #48
-    bne 1b
     mov r0, #1
     b guideOut
 
+// the end: close the file, and the area of the DSpico is free again
 guideClose:
     mov r0, #0xC7000000
     mov r1, #0
     bl igmRequest
+    mov r0, #0xC2000000 // region 0, clear
+    mov r1, #0
+    bl igmRequest
+    mov r0, #1
+    b guideOut
+
+// block r1 of bank H (the buffer) to the DSpico, and back to check it
+guideKeep:
+    mov r10, r1
+    cmp r10, #0
+    bne 1f
+    mov r0, #0xC2000000 // the first block: region 0, clear
+    mov r1, #0
+    bl igmRequest
+    tst r9, #0x80000000
+    bne guideTimeout
+1:
+    mvn r0, #0
+    add r1, r7, #MENU_BUF
+    mov r2, #512
+    bl igmCrc
+    mvn r1, r0 // the crc to send
+    orr r0, r10, #0xC0000000 // store, region 0, block r10
+    ldr r2, igmSetWrite512
+    add r3, r7, #MENU_BUF
+    mov r4, #128
+    mov r5, #2
+    bl igmXfer
+    tst r9, #0x80000000
+    bne guideTimeout
+    orr r0, r10, #0xC1000000 // fetch it back and compare
+    mov r1, #0
+    ldr r2, igmSetRead512
+    add r3, r7, #MENU_BUF
+    mov r4, #128
+    mov r5, #1
+    bl igmXfer
+    tst r9, #0x80000000
+    bne guideTimeout
+    tst r9, #1
+    movne r0, #0xEE // not what was sent
+    moveq r0, #1
+    b guideOut
+
+// block r1 of bank H back from the DSpico into the buffer
+guideGive:
+    orr r0, r1, #0xC1000000
+    mov r1, #0
+    ldr r2, igmSetRead512
+    add r3, r7, #MENU_BUF
+    mov r4, #128
+    mov r5, #0
+    bl igmXfer
+    tst r9, #0x80000000
+    bne guideTimeout
     mov r0, #1
     b guideOut
 
@@ -440,9 +516,10 @@ igmVeryLong:     .word 4800000    // about 0.6 s
 igmGapLen:       .word 1200000    // about 0.15 s
 igmMagicReq:     .word 0x4B524152 // EXIT_REQUEST_PARK_MAGIC + 2: the arm9 runs its menu
 igmMagicDone:    .word 0x4B524153 // + 3: it is done
-igmWaitShort:    .word 3500       // polls of the mailbox, about 8 s (a darkened screen, a colour)
-igmWaitLong:     .word 250000     // and about 10 minutes (the menu)
-igmPollDelay:    .word 20000
+igmWaitShort:    .word 35000      // polls of the mailbox, about 8 s (a darkened screen, a colour)
+igmWaitLong:     .word 2500000    // and about 10 minutes (the menu)
+igmPollDelay:    .word 2000
+igmCrcPoly:      .word 0xEDB88320
 igmGuideMagic:   .word 0x534D4749 // 'IGMS'
 igmGuidePolls:   .word 60000
 igmGuideGap:     .word 3000
