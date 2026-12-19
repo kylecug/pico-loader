@@ -140,6 +140,7 @@ void ExitComboPatch::ApplyPatch(PatchContext& patchContext)
     auto teardown = patchCodes.AddUniquePatchCode<ExitComboTeardownPatchCode>(patchHeap,
         rebootCode->GetPoolAtTarget(), rebootCode->GetBootLoaderBinariesFunction());
     auto wait = patchCodes.AddUniquePatchCode<ExitComboWaitPatchCode>(patchHeap, teardown);
+    _menuLiteral = wait->GetMenuLiteral();
     auto check = patchCodes.AddUniquePatchCode<ExitComboCheckPatchCode>(patchHeap, wait);
     auto hook = patchCodes.AddUniquePatchCode<ExitComboHookPatchCode>(patchHeap, blockAddress, check,
         _dispatchTail[4],  // irq table address literal
@@ -167,6 +168,12 @@ void ExitComboPatch::ApplyPatch(PatchContext& patchContext)
     _installed = 1;
 
     LOG_DEBUG("Exit combo enabled\n");
+}
+
+void ExitComboPatch::SetMenuEntry(u32 menuAddress)
+{
+    if (_installed && _menuLiteral)
+        *_menuLiteral = menuAddress;
 }
 
 void ExitComboPatch::Deactivate()

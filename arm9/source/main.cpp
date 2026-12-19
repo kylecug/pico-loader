@@ -196,6 +196,13 @@ static void handleApplyArm7PatchesCommand(u32 cheatsLength, u32 languageOverride
         sExitComboPatch->Deactivate();
         dc_drainWriteBuffer();
     }
+    // the menu of the arm9, once everything it needs is in
+    if (sExitComboPatch != nullptr && exitComboArm7Installed && Arm7Patcher::GetMenuBlock() != 0)
+    {
+        sExitComboPatch->SetMenuEntry(Arm7Patcher::GetMenuBlock());
+        dc_flushAll();
+        dc_drainWriteBuffer();
+    }
     ipc_sendWordDirect((u32)patchSpaceStart);
     ipc_sendWordDirect((u32)cheats);
     ipc_sendWordDirect((u32)bannerSavePath);

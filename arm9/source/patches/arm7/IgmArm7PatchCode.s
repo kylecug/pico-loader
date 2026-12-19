@@ -3,27 +3,26 @@
 .syntax unified
 .arm
 
-// The memory backup rehearsal of the in-game menu, a patch of its own: the exit combo
-// calls it through patch_exitcombo_arm7_igm_address when there is room for it in the arm7
-// patch heap (it comes after the exit combo, which must never lose its place to it).
+// The arm7 side of the in-game menu, a patch of its own: the exit combo calls it through
+// patch_exitcombo_arm7_igm_address when there is room for it in the arm7 patch heap (it comes
+// after the exit combo, which must never lose its place to it).
 // Position independent: it is copied to the patch heap.
 //
-// Stages:
-//   1 probe the firmware   2 clear and store the blocks   3 commit and wait for the check
-//   4 the crc of the whole against the firmware's   5 fetch every block back and compare
-//   6 really overwrite what was backed up with a pattern and put it back from the DSpico
-// The rehearsal stops after the stage the player picks with a key held together with the combo
-// (up 1, right 2, down 3, left 4, nothing 5, Start 6: the only one that changes the game's memory
-// while it runs), to tell where it goes wrong. A held as well: the
-// rehearsal only, the game goes on afterwards instead of opening the menu (so that it can be told
-// from a game where the rehearsal is not in the patch heap: there the menu opens all the same).
-// Every wait has a time limit. What is heard, all in one pitch (800 Hz, a small speaker is loudest
-// there, and the pitch is not what tells the cases apart): one very long tone = it passed;
-// N short tones = stage N failed (an answer was wrong); N long tones = stage N failed (the card
-// did not answer in time).
+// It does two things, picked by the keys held with the combo (r1 = the exit request block):
+//  - the memory backup rehearsal, in stages (1 probe the firmware, 2 clear and store the blocks,
+//    3 commit and wait for the check, 4 the crc of the whole against the firmware's, 5 fetch
+//    every block back and compare, 6 really overwrite what was backed up with a pattern and put
+//    it back from the DSpico): the stage a direction key picks (up 1, right 2, down 3, left 4,
+//    nothing 5, Start 6, only the last changes the game's memory), A held: no menu afterwards.
+//    What is heard, one pitch (800 Hz): one very long tone = passed, N short tones = stage N got
+//    a wrong answer, N long tones = stage N got no answer in time.
+//  - with X, Y or B held: the menu of the arm9 (layers 1, 2 and 3, see MenuArm9PatchCode.s).
+//    The arm9 runs it and asks this side for the rehearsal steps through a mailbox in its block.
+// Every wait has a time limit.
 
-.equ IGM_TEST_BASE,   0x02080000 // what is backed up: main memory, only read
+.equ IGM_TEST_BASE,   0x02080000 // what is backed up: main memory
 .equ IGM_TEST_BLOCKS, 96         // blocks of 512 bytes, 48 KiB
+.equ MENU_MBOX,       0x3500     // the mailbox in the block of the arm9 menu: command, request, result
 
 .macro bswap rd, rs, tmp
     eor \tmp, \rs, \rs, ror #16
@@ -32,7 +31,7 @@
     eor \rd, \rd, \tmp, lsr #8
 .endm
 
-// the stage k is done: stop here when the player asked for a stage up to k
+// the stage k is done: stop here when the stage asked for is up to k
 .macro stagedone k
     ldr r0, igmLimit
     cmp r0, #\k
@@ -161,20 +160,6 @@ igmGap:
     bne 1b
     bx lr
 
-// r0 = number of ticks: very short tones, to hear how far the rehearsal got.
-igmTick:
-    stmfd sp!, {r4, lr}
-    mov r4, r0
-1:
-    ldr r0, igmTickLen
-    ldr r1, igmToneMid
-    bl igmTone
-    ldr r0, igmTickGap
-    bl igmGap
-    subs r4, r4, #1
-    bne 1b
-    ldmfd sp!, {r4, pc}
-
 // r0 = number of tones, r1 = the length of each (loop count).
 igmBeepN:
     stmfd sp!, {r4, r5, lr}
@@ -190,39 +175,32 @@ igmBeepN:
     bne 1b
     ldmfd sp!, {r4, r5, pc}
 
-// Returns r0 = 1 when the rehearsal passed (up to stage IGM_STAGES), 0 when not.
-// Uses r4-r11 freely (pause saved them): r8 = the stage, r9 = flags (bit 0 a difference,
-// bit 31 a time out), r7 = the firmware's crc.
-.global patch_igm_arm7_entry
-.type patch_igm_arm7_entry, %function
-patch_igm_arm7_entry:
-igmTest:
+// A command without data: r0, r1 = the command words.
+igmRequest:
     stmfd sp!, {lr}
-    mov r9, #0
-    mov r0, #1
-    bl igmTick // one tick: the rehearsal has been entered
+    ldr r2, igmSetRequest
+    mov r4, #0
+    mov r5, #0
+    bl igmXfer
+    ldmfd sp!, {pc}
 
-    // the stage the player picked: a direction key held with the combo (active low)
-    ldr r0, igmRegKeys
-    ldr r0, [r0]
-    mov r1, #5
-    tst r0, #0x40
-    moveq r1, #1 // up
-    tst r0, #0x10
-    moveq r1, #2 // right
-    tst r0, #0x80
-    moveq r1, #3 // down
-    tst r0, #0x20
-    moveq r1, #4 // left
-    tst r0, #0x08
-    moveq r1, #6 // start
-    adrl r2, igmLimit
-    str r1, [r2]
-    mov r1, #0
-    tst r0, #0x01
-    moveq r1, #1 // A: the rehearsal only
-    adrl r2, igmNoMenu
-    str r1, [r2]
+// One word of the info command: r0, r1 = the command words, returns the word in r0.
+igmInfo:
+    stmfd sp!, {lr}
+    ldr r2, igmSetRead4
+    adrl r3, igmWord
+    mov r4, #1
+    mov r5, #0
+    bl igmXfer
+    ldmfd sp!, {pc}
+
+// The rehearsal up to the stage r0. Returns r0 = 1 when it passed, else 0x10 (a wrong answer) or
+// 0x20 (no answer in time) plus the stage. Nothing is played. Keeps r4-r11.
+igmCore:
+    stmfd sp!, {r4-r11, lr}
+    adrl r1, igmLimit
+    str r0, [r1]
+    mov r9, #0
 
     // 1: the card id poll answers "IG" in its upper half when the firmware has the commands
     mov r8, #1
@@ -233,10 +211,6 @@ igmTest:
     mov r4, #1
     mov r5, #0
     bl igmXfer
-    stmfd sp!, {r0}
-    mov r0, #2
-    bl igmTick // two ticks: the first card command has come back
-    ldmfd sp!, {r0}
     chk
     mov r0, r0, lsr #16
     ldr r1, igmProbeMagic
@@ -339,13 +313,13 @@ igmTest:
     ldr r11, igmTestBase
     ldr r1, igmPattern
     mov r2, #(IGM_TEST_BLOCKS * 512 / 4)
-1:
+5:
     str r1, [r11], #4
     subs r2, r2, #1
-    bne 1b
+    bne 5b
     ldr r11, igmTestBase
     mov r10, #0
-2:
+6:
     orr r0, r10, #0xC1000000 // fetch, region 0, block r10
     mov r1, #0
     ldr r2, igmSetRead512
@@ -357,7 +331,7 @@ igmTest:
     add r11, r11, #512
     add r10, r10, #1
     cmp r10, #IGM_TEST_BLOCKS
-    bne 2b
+    bne 6b
     mvn r0, #0
     ldr r1, igmTestBase
     ldr r2, igmTestLength
@@ -373,14 +347,10 @@ igmSucceed:
     mov r1, #0
     bl igmRequest
 1:
-    ldr r0, igmVeryLong
-    ldr r1, igmToneMid
-    bl igmTone
-    ldr r0, igmNoMenu
-    eor r0, r0, #1 // 1 = open the menu, 0 = the game goes on (A held)
-    ldmfd sp!, {pc}
+    mov r0, #1
+    ldmfd sp!, {r4-r11, pc}
 
-// r8 = the stage that failed, r9 bit 31 = the card did not answer in time. N short tones.
+// r8 = the stage that failed, r9 bit 31 = the card did not answer in time
 igmFailStage:
     tst r9, #0x80000000
     bne 2f // a card that did not answer gets no more commands
@@ -390,36 +360,120 @@ igmFailStage:
     mov r1, #0
     bl igmRequest
 2:
-    ldr r1, igmShort
+    and r0, r8, #0xF
     tst r9, #0x80000000
+    orrne r0, r0, #0x20
+    orreq r0, r0, #0x10
+    ldmfd sp!, {r4-r11, pc}
+
+// r0 = the layer asked for (1 darken, 2 one colour, 3 the menu), the arm9 does it. For the menu
+// this side answers its requests: run the rehearsal up to a step, give back the result.
+igmMenuLayer:
+    stmfd sp!, {r4-r6, lr}
+    mov r4, r0
+    ldr r5, igmBlock // the exit request block
+    ldr r6, patch_igm_arm7_menu_block // the block of the menu of the arm9, 0 = there is none
+    cmp r6, #0
+    beq 9f
+    add r6, r6, #MENU_MBOX
+    mov r2, #0
+    str r4, [r6]
+    str r2, [r6, #4]
+    str r2, [r6, #8]
+    ldr r2, igmMagicReq
+    str r2, [r5, #0xC] // comboMagic: the arm9 sees it in its wait loop and runs the menu
+    cmp r4, #3
+    ldrlt r4, igmWaitShort
+    ldrge r4, igmWaitLong
+1:
+    ldr r2, [r5, #0xC]
+    ldr r3, igmMagicDone
+    cmp r2, r3
+    beq 9f // the arm9 is done
+    ldr r2, [r6, #4]
+    cmp r2, #0
+    bne 5f
+    ldr r0, igmPollDelay
+    bl igmGap
+    subs r4, r4, #1
+    bne 1b
+    b 9f // the arm9 did not answer: give up
+5:
+    mov r0, r2
+    bl igmCore
+    mov r2, #0
+    str r2, [r6, #4]
+    str r0, [r6, #8] // the result
+    b 1b
+9:
+    ldmfd sp!, {r4-r6, pc}
+
+// r1 = the exit request block. Returns r0 = 1 to open the pause, 0 to let the game go on.
+.global patch_igm_arm7_entry
+.type patch_igm_arm7_entry, %function
+patch_igm_arm7_entry:
+igmTest:
+    stmfd sp!, {r4, r5, lr}
+    adrl r2, igmBlock
+    str r1, [r2]
+
+    // X, Y or B held with the combo: a layer of the menu of the arm9 (X and Y are on the arm7 only)
+    ldr r2, igmRegExtKeys
+    ldrh r2, [r2]
+    ldr r0, igmRegKeys
+    ldr r0, [r0]
+    mov r3, #0
+    tst r2, #1
+    moveq r3, #1 // X
+    tst r2, #2
+    moveq r3, #2 // Y
+    tst r0, #2
+    moveq r3, #3 // B
+    cmp r3, #0
+    beq 1f
+    mov r0, r3
+    bl igmMenuLayer
+    mov r0, #0
+    ldmfd sp!, {r4, r5, pc}
+1:
+    // the rehearsal: the stage a direction key picks (the keys are active low), A: no menu after it
+    mov r1, #5
+    tst r0, #0x40
+    moveq r1, #1 // up
+    tst r0, #0x10
+    moveq r1, #2 // right
+    tst r0, #0x80
+    moveq r1, #3 // down
+    tst r0, #0x20
+    moveq r1, #4 // left
+    tst r0, #0x08
+    moveq r1, #6 // start
+    mov r5, #0
+    tst r0, #0x01
+    moveq r5, #1 // A
+    mov r0, r1
+    bl igmCore
+    cmp r0, #1
+    beq 2f
+    mov r4, r0 // not passed: N tones, short for a wrong answer, long for no answer in time
+    ldr r1, igmShort
+    tst r4, #0x20
     ldrne r1, igmLong
-    mov r0, r8
+    and r0, r4, #0xF
     bl igmBeepN
     mov r0, #0
-    ldmfd sp!, {pc}
-
-// A command without data: r0, r1 = the command words.
-igmRequest:
-    stmfd sp!, {lr}
-    ldr r2, igmSetRequest
-    mov r4, #0
-    mov r5, #0
-    bl igmXfer
-    ldmfd sp!, {pc}
-
-// One word of the info command: r0, r1 = the command words, returns the word in r0.
-igmInfo:
-    stmfd sp!, {lr}
-    ldr r2, igmSetRead4
-    adrl r3, igmWord
-    mov r4, #1
-    mov r5, #0
-    bl igmXfer
-    ldmfd sp!, {pc}
+    ldmfd sp!, {r4, r5, pc}
+2:
+    ldr r0, igmVeryLong
+    ldr r1, igmToneMid
+    bl igmTone
+    eor r0, r5, #1 // 1 = open the menu, 0 = the game goes on (A held)
+    ldmfd sp!, {r4, r5, pc}
 
 .balign 4
 igmRegCard:      .word 0x040001A0
 igmRegKeys:      .word 0x04000130
+igmRegExtKeys:   .word 0x04000136
 igmRegData:      .word 0x04100010
 igmCrcPoly:      .word 0xEDB88320
 igmProbeMagic:   .word 0x4947
@@ -443,12 +497,18 @@ igmShort:        .word 800000     // about 0.1 s
 igmLong:         .word 2800000    // about 0.35 s
 igmVeryLong:     .word 4800000    // about 0.6 s
 igmGapLen:       .word 1200000    // about 0.15 s
-igmTickLen:      .word 200000     // about 0.03 s
-igmTickGap:      .word 400000     // about 0.05 s
-igmWord:         .word 0
+igmMagicReq:     .word 0x4B524152 // EXIT_REQUEST_PARK_MAGIC + 2: the arm9 runs its menu
+igmMagicDone:    .word 0x4B524153 // + 3: it is done
+igmWaitShort:    .word 3500       // polls of the mailbox, about 8 s (a darkened screen, a colour)
+igmWaitLong:     .word 250000     // and about 10 minutes (the menu)
+igmPollDelay:    .word 20000
 igmPattern:      .word 0xA5A5A5A5
+.global patch_igm_arm7_menu_block
+patch_igm_arm7_menu_block:
+    .word 0 // the block of main memory of the menu of the arm9, set when the patch is placed
+igmBlock:        .word 0
+igmWord:         .word 0
 igmLimit:        .word 5
-igmNoMenu:       .word 0
 
 .pool
 .end

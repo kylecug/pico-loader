@@ -23,6 +23,10 @@ public:
     ///        exit could never fire. Must run before the game boots.
     void Deactivate();
 
+    /// @brief Tells the wait piece where the menu is. The piece is in the patch heap already, so
+    ///        this writes into the copy there.
+    void SetMenuEntry(u32 menuAddress);
+
 private:
     // 32-bit fields only: patches live in vram, where byte writes are lost on DS and DS Lite.
     OSResetSystemPatch* _osResetSystemPatch;
@@ -33,5 +37,6 @@ private:
     u32 _savedRegionAddress[7]; // loader_info_t, both reboot code sections and the four pieces
     u32 _savedRegionSize[7];
     u32 _savedRegionCount = 0;
+    u32* _menuLiteral = nullptr;
     u32 _installed = 0;
 };

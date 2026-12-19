@@ -169,6 +169,7 @@ pause:
     ldr r0, patch_exitcombo_arm7_igm_address
     cmp r0, #0
     beq 3f // no room for the rehearsal in the patch heap of this game: pause without it
+    ldr r1, patch_exitcombo_arm7_block_address // r1 = the exit request block, for the rehearsal
     mov lr, pc
     bx r0
     b 4f

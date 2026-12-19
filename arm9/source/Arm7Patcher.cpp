@@ -1,4 +1,5 @@
 #include "common.h"
+#include <string.h>
 #include <libtwl/mem/memNtrWram.h>
 #include "ModuleParamsLocator.h"
 #include "SdkVersion.h"
@@ -23,6 +24,7 @@
 #include "patches/arm7/DsiBiosPitchTablePatch.h"
 #include "patches/DsiBiosLz77SwiPatch.h"
 #include "Arm7Patcher.h"
+#include "patches/arm9/MenuArm9PatchCode.h"
 
 static u32 correctAddress(u32 address, bool runInDSiMode)
 {
@@ -39,6 +41,12 @@ static u32 correctAddress(u32 address, bool runInDSiMode)
 }
 
 static u32 sPatchSpaceSize = 0x840;
+u32 gMenuBlockAddress = 0;
+
+u32 Arm7Patcher::GetMenuBlock()
+{
+    return gMenuBlockAddress;
+}
 
 u32 Arm7Patcher::GetPatchSpaceSize()
 {
@@ -142,6 +150,18 @@ void* Arm7Patcher::ApplyPatches(const LoaderPlatform* loaderPlatform, u32 cheats
         {
             patchCollection.AddPatch(new ReadUserInfoLanguagePatch(languageOverride));
         }
+
+        // The menu of the arm9 gets a block of main memory kept back from the arena of the arm7, as the
+        // cheats do, so it does not have to fit the gaps the arm9 patches live in. It only matters
+        // with the exit combo, which opens it.
+        gMenuBlockAddress = 0;
+        if (exitComboArm9Installed && SECTION_SIZE(patch_menu_arm9) <= MENU_CODE_MAX)
+        {
+            const u32 menuBlockStart = (mainMemoryArenaLo + 31) & ~31u;
+            gMenuBlockAddress = correctAddress(menuBlockStart, runInDSiMode);
+            mainMemoryArenaLo = menuBlockStart + MENU_BLOCK_SIZE;
+        }
+
 
         // The in-game exit needs its arm7 half as well, once the arm9 half is in
         // and the arm7 dispatcher was found. It only takes patch heap, so the
@@ -252,6 +272,20 @@ void* Arm7Patcher::ApplyPatches(const LoaderPlatform* loaderPlatform, u32 cheats
 
         // the arm7 half may not have fit after all
         exitComboArm7Installed = exitComboArm7Patch != nullptr && exitComboArm7Patch->IsInstalled();
+
+        if (gMenuBlockAddress != 0)
+        {
+            if (exitComboArm7Installed)
+            {
+                memcpy((void*)gMenuBlockAddress, SECTION_START(patch_menu_arm9), SECTION_SIZE(patch_menu_arm9));
+                dc_flushAll();
+                dc_drainWriteBuffer();
+            }
+            else
+            {
+                gMenuBlockAddress = 0;
+            }
+        }
 
         // If in DSi mode and the rom is a DSi rom, restore twl wram.
         if (runInDSiMode)

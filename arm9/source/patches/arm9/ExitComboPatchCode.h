@@ -18,6 +18,7 @@ extern u32 patch_exitcombo_hook_table_address;
 extern u32 patch_exitcombo_hook_return_address;
 extern u32 patch_exitcombo_check_wait_address;
 extern u32 patch_exitcombo_wait_teardown_address;
+extern u32 patch_exitcombo_wait_menu_address;
 extern u32 patch_exitcombo_teardown_resetpool_address;
 extern u32 patch_exitcombo_teardown_bootloaderbinaries_address;
 
@@ -52,6 +53,12 @@ public:
     const void* GetEntryFunction() const
     {
         return GetAddressAtTarget((void*)patch_exitcombo_wait_entry);
+    }
+
+    /// @brief Where the address of the menu goes, in the copy of this piece (once it is known).
+    u32* GetMenuLiteral() const
+    {
+        return (u32*)GetAddressAtTarget((void*)&patch_exitcombo_wait_menu_address);
     }
 };
 

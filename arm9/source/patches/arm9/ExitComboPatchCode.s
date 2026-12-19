@@ -118,11 +118,23 @@ patch_exitcombo_wait_entry:
     bne 2b
     mcr p15, 0, r1, c7, c6, 1 // invalidate the line
     ldr r12, [r1, #0x0C] // exit_request_block_t::comboMagic
-    subs r12, r12, r0 // 0 = parked, 1 = cancelled
+    subs r12, r12, r0 // 0 = parked, 1 = cancelled, 2 = the menu is asked for
     ldreq pc, patch_exitcombo_wait_teardown_address
     cmp r12, #1
+    beq 4f
+    cmp r12, #2
     bne 1b
 
+    // The arm7 asked for the menu: the code in the block kept back for it runs, with the
+    // registers as they are, and gives control back when the player is done.
+    stmfd sp!, {lr}
+    ldr r12, patch_exitcombo_wait_menu_address
+    mov lr, pc
+    bx r12
+    ldmfd sp!, {lr}
+    b 1b
+
+4:
     // Cancelled: take the request back and let the game go on, starting with
     // the vblank it is in. Irqs that came meanwhile are still pending.
     str r2, [r1] // exit_request_block_t::requestMagic = 0
@@ -138,6 +150,9 @@ waitParkMagic:
 .global patch_exitcombo_wait_teardown_address
 patch_exitcombo_wait_teardown_address:
     .word 0
+.global patch_exitcombo_wait_menu_address
+patch_exitcombo_wait_menu_address:
+    .word 0 // the menu in the block of main memory kept back for it, set once that is known
 
 // ---------------------------------------------------------------- teardown
 // r1 = block, r2 = 0, r3 = 0x04000000. Never returns.

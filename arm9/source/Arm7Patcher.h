@@ -28,4 +28,11 @@ public:
     ///        copies exactly this much from the shared wram to where the patches run: a patch
     ///        beyond it never gets there.
     static u32 GetPatchSpaceSize();
+
+    /// @brief The block of main memory kept back for the in-game menu of the arm9 (with the menu
+    ///        copied into it), or 0 when there is none. Set by ApplyPatches.
+    static u32 GetMenuBlock();
 };
+
+/// @brief The same, for the patches that need it while ApplyPatches is still going.
+extern u32 gMenuBlockAddress;
