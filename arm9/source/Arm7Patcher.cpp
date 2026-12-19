@@ -280,6 +280,7 @@ void* Arm7Patcher::ApplyPatches(const LoaderPlatform* loaderPlatform, u32 cheats
                 memcpy((void*)gMenuBlockAddress, SECTION_START(patch_menu_arm9), SECTION_SIZE(patch_menu_arm9));
                 dc_flushAll();
                 dc_drainWriteBuffer();
+                ic_invalidateAll();
             }
             else
             {
