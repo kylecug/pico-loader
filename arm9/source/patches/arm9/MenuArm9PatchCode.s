@@ -157,19 +157,20 @@ layerColor:
 // r4 block, r5 exit block, r7 key register, r8 keys held before, r9 frames held, r10 the stack of the game (kept)
 layerGuide:
     mark 3
-    bl guideSave
-    bl guideBackup // bank H into the DSpico: nothing of the display is touched before that went well
-    cmp r0, #1
-    bne guideFail
-    mark 4
-    bl guideSet
-    mark 5 // the display is set
+    // The file first: when it cannot be opened nothing of the game is touched (no vram mode, no display).
     mov r0, #0x100
     mov r1, #0
     bl mboxRequest
     cmp r0, #1
-    bne guideLeave // no file, or the DSpico did not answer
-    mark 6 // the file is open
+    bne guideNoFile // no such file, not UTF-8, or the DSpico did not answer
+    mark 4 // the file is open
+    bl guideSave
+    bl guideBackup // bank H into the DSpico: the display is not touched before that went well
+    cmp r0, #1
+    bne guideFail
+    mark 5
+    bl guideSet
+    mark 6 // the display is set
     bl guideShow
     mark 7 // the first page is shown
     ldr r7, regKeys
@@ -244,6 +245,12 @@ guideLeave:
 2:
     bl guideRestoreH // bank H comes back from the DSpico
     bl guideRestoreDisplay
+    mov r0, #0x100
+    add r0, r0, #3 // 0x103: the end
+    mov r1, #0
+    bl mboxRequest
+    b menuDone
+guideNoFile:
     mov r0, #0x100
     add r0, r0, #3 // 0x103: the end
     mov r1, #0
